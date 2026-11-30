@@ -10,7 +10,7 @@ import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.batch.core.job.parameters.JobParametersIncrementer;
 
 /**
- * dailyJob을 파라미터 없이 띄우면 targetDate = 어제(UTC)를 붙인다. 지정한 날짜가 있으면 그 날짜를 쓴다.
+ * dailyJob을 파라미터 없이 띄우면 targetDate = 어제(clock의 시간대, 운영은 KST)를 붙인다. 지정한 날짜가 있으면 그 날짜를 쓴다.
  *
  * 날짜가 같으면 같은 실행 단위(JobInstance)라, 실패한 날을 다시 띄우면 실패한 Step부터 이어서 처리하고
  * 이미 끝난 날을 다시 띄우면 실행되지 않는다. 이전 실행의 파라미터는 보지 않는다.
