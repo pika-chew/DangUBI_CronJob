@@ -23,6 +23,9 @@ spring:
 
 ubi:
   batch:
+    reconcile:
+      # 처리할 날짜(KST). 비우면 어제(KST). 수동 실행에서 --ubi.batch.reconcile.target-date=2026-11-20으로 준다
+      # target-date:
     ingest:
       # chunk 하나에 담는 수집 파일 수. chunk마다 커밋된다.
       # [MEMORY RISK] 이 값만큼의 파일 내용과 엔티티가 커밋 전까지 한꺼번에 힙에 올라간다.
