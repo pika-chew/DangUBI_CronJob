@@ -1,5 +1,7 @@
 package com.pikachew.dangUBI.domain.trip.entity;
 
+import static com.pikachew.dangUBI.common.consts.TimeStaticValues.TIME_DB_PRECISION;
+
 import java.time.Instant;
 
 import com.pikachew.dangUBI.domain.common.entity.BaseTimeEntity;
@@ -84,8 +86,12 @@ public class Trip extends BaseTimeEntity {
 		}
 	}
 
+	/**
+	 * 밀리초 아래를 잘라 남긴다. DB가 반올림하면 저장된 값이 실제 적재 시각보다 늦어져,
+	 * 그 사이에 시작한 scoreJob이 settle-delay가 지난 trip을 건너뛸 수 있다.
+	 */
 	public void recordIngestedAt(Instant ingestedAt) {
-		this.lastIngestedAt = ingestedAt;
+		this.lastIngestedAt = ingestedAt.truncatedTo(TIME_DB_PRECISION);
 	}
 
 	/** ty=3 요약값을 채우고 종료한다. 같은 메시지를 다시 받아도 같은 값으로 덮어쓸 뿐이다 */

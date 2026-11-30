@@ -1,5 +1,6 @@
 package com.pikachew.dangUBI.batch.daily;
 
+import static com.pikachew.dangUBI.common.consts.BatchStaticValues.BATCH_RUN_PARAM;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_JOB_NAME;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_REQUEUE_WAIT_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_TARGET_DATE_PARAM;
@@ -224,6 +225,30 @@ class DailyJobTest {
 		assertThat(restarted.getJobInstanceId()).isEqualTo(failed.getJobInstanceId());
 		assertThat(restarted.getStepExecutions()).extracting(StepExecution::getStepName)
 				.containsExactly(INGEST_FILE_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME);
+		assertThat(reportRepository.count()).isEqualTo(1);
+	}
+
+	@Test
+	void 완료된_날을_다시_띄우면_새_실행으로_처음부터_처리하고_결과는_중복되지_않는다() throws Exception {
+		given(sourceObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
+		given(rawObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
+		given(telemetryFileReader.listFiles(DATE)).willReturn(List.of(FILE_A));
+		given(telemetryFileReader.read(FILE_A)).willReturn(fileWithCompletedTrip(FILE_A));
+
+		JobExecution first = jobOperatorTestUtils.startJob();
+		JobExecution second = jobOperatorTestUtils.startJob();
+
+		assertThat(first.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+		assertThat(second.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+		assertThat(second.getJobInstanceId()).isNotEqualTo(first.getJobInstanceId());
+		assertThat(first.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(1L);
+		assertThat(second.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(2L);
+		assertThat(second.getJobParameters().getString(DAILY_TARGET_DATE_PARAM)).isEqualTo("2026-11-10");
+		assertThat(second.getStepExecutions()).extracting(StepExecution::getStepName).containsExactly(
+				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME);
+		assertThat(tripRepository.count()).isEqualTo(1);
+		assertThat(microtripRepository.count()).isEqualTo(1);
+		assertThat(metricRepository.count()).isEqualTo(1);
 		assertThat(reportRepository.count()).isEqualTo(1);
 	}
 

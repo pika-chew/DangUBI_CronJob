@@ -2,7 +2,7 @@ package com.pikachew.dangUBI.batch.score.writer;
 
 import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_EVENT_SCALE;
 import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_METERS_PER_KM;
-import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_ZONE;
+import static com.pikachew.dangUBI.common.consts.TimeStaticValues.SERVICE_ZONE;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -61,7 +61,7 @@ public class ScoreReportWriter implements ItemWriter<String> {
 
 	@Override
 	public void write(Chunk<? extends String> chunk) {
-		LocalDate reportDate = LocalDate.now(SCORE_ZONE);
+		LocalDate reportDate = LocalDate.now(SERVICE_ZONE);
 		ScoreProperties.Basis basis = scoreProperties.currentBasis();
 		int closedSegments = 0;
 		for (String vehicleId : chunk) {

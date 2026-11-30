@@ -1,5 +1,7 @@
 package com.pikachew.dangUBI.common.consts;
 
+import static com.pikachew.dangUBI.common.consts.BatchStaticValues.BATCH_TARGET_DATE_PARAM;
+
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -12,8 +14,7 @@ public final class DailyStaticValues {
 	public static final String DAILY_REQUEUE_WAIT_STEP_NAME = "dailyRequeueWaitStep";
 
 	// Job 파라미터
-	/** reconcileStep·ingestFileStep이 읽는 키와 같아야 한다 (RECONCILE_TARGET_DATE_PARAM, INGEST_TARGET_DATE_PARAM) */
-	public static final String DAILY_TARGET_DATE_PARAM = "targetDate";
+	public static final String DAILY_TARGET_DATE_PARAM = BATCH_TARGET_DATE_PARAM;
 	/** @StepScope 빈에 targetDate를 주입하는 표현식 */
 	public static final String DAILY_TARGET_DATE_EXPRESSION = "#{jobParameters['" + DAILY_TARGET_DATE_PARAM + "']}";
 

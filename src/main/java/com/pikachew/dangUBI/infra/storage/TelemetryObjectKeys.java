@@ -9,7 +9,7 @@ import java.time.LocalDate;
 /**
  * 수집 파일의 저장 경로 규칙. S3와 Swift가 같은 키를 쓴다 (docs/ingest-spec.md 2장).
  *
- * <pre>firehose/processed/year={yyyy}/month={MM}/day={dd}/hour={HH}/{파일 이름}.gz   (날짜·시각은 Firehose 수신 시각, UTC)</pre>
+ * <pre>firehose/processed/year={yyyy}/month={MM}/day={dd}/hour={HH}/{파일 이름}.gz   (날짜·시각은 Firehose 수신 시각, KST)</pre>
  */
 public final class TelemetryObjectKeys {
 

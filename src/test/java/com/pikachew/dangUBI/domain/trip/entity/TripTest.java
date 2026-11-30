@@ -21,6 +21,15 @@ class TripTest {
 	}
 
 	@Test
+	void 적재_시각은_밀리초_아래를_잘라_남긴다() {
+		Trip trip = newTrip();
+
+		trip.recordIngestedAt(Instant.parse("2026-11-26T10:00:00.123789Z"));
+
+		assertThat(trip.getLastIngestedAt()).isEqualTo(Instant.parse("2026-11-26T10:00:00.123Z"));
+	}
+
+	@Test
 	void 처음_만들면_진행_중이다() {
 		Trip trip = newTrip();
 

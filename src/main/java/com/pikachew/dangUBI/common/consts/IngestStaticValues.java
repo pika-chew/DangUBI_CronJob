@@ -1,5 +1,7 @@
 package com.pikachew.dangUBI.common.consts;
 
+import static com.pikachew.dangUBI.common.consts.BatchStaticValues.BATCH_TARGET_DATE_PARAM;
+
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -12,12 +14,13 @@ public final class IngestStaticValues {
 	public static final String INGEST_FILE_STEP_NAME = "ingestFileStep";
 
 	// Job 파라미터
-	public static final String INGEST_TARGET_DATE_PARAM = "targetDate";
-	public static final String INGEST_RERUN_PARAM = "rerun";
+	public static final String INGEST_TARGET_DATE_PARAM = BATCH_TARGET_DATE_PARAM;
 	/** @StepScope 빈에 targetDate를 주입하는 표현식 */
 	public static final String INGEST_TARGET_DATE_EXPRESSION = "#{jobParameters['" + INGEST_TARGET_DATE_PARAM + "']}";
 
-	/** chunk 하나에 담는 수집 파일 수 설정 (application.yaml) */
+	// 설정 (application.yaml)
+	public static final String INGEST_PROPERTY_PREFIX = "ubi.batch.ingest";
+	/** chunk 하나에 담는 수집 파일 수 설정 */
 	public static final String INGEST_CHUNK_SIZE_PROPERTY = "${ubi.batch.ingest.chunk-size}";
 
 	/** 이미 저장된 microtrip 키를 조회할 때 IN 절 하나에 넣는 최대 키 수 */

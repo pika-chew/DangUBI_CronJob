@@ -6,7 +6,7 @@ import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_MICROTR
 import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_OVERSPEED_MASK;
 import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_SECONDS_PER_HOUR;
 import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_TURN_MASK;
-import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_ZONE;
+import static com.pikachew.dangUBI.common.consts.TimeStaticValues.SERVICE_ZONE;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -89,7 +89,7 @@ public final class DrivingEventPolicy {
 	}
 
 	private static int kstHour(Instant instant) {
-		return instant.atZone(SCORE_ZONE).getHour();
+		return instant.atZone(SERVICE_ZONE).getHour();
 	}
 
 }

@@ -41,7 +41,7 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
 3. reconcileJob을 실행한다.
 
    ```bash
-   ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=reconcileJob targetDate=2026-11-08'
+   ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=reconcileJob --ubi.batch.reconcile.target-date=2026-11-08'
    ```
 
    기대 로그: `S3 3건, Swift 2건, 누락 1건`, `[local] 재큐잉 대상: firehose/processed/year=2026/month=11/day=08/hour=14/sample-c.jsonl.gz`
@@ -49,7 +49,7 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
 4. ingestJob을 실행한다.
 
    ```bash
-   ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=ingestJob targetDate=2026-11-08'
+   ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=ingestJob --ubi.batch.ingest.target-date=2026-11-08'
    ```
 
    기대 로그: `파일 2개, microtrip 저장 3건·중복 0건, trip 종료 1건, 새 trip 1건, 건너뛴 줄 1줄`
@@ -66,11 +66,11 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
 
    scoreJob은 파라미터 없이 매번 새 실행을 만든다. 다시 실행해도 새로 종료된 trip이 없으면 아무것도 만들지 않는다.
 
-같은 `targetDate`로 이미 완료된 ingestJob·reconcileJob은 다시 실행되지 않는다. 다시 돌리려면 `rerun=2`처럼 이전에 쓰지 않은 파라미터를 붙이거나, DB를 비운다(`docker compose down -v`).
+같은 날짜로 다시 띄우면 완료된 날짜라 `run`이 올라가 처음부터 다시 처리한다. 이미 넣은 레코드는 걸러진다. 처음부터 보려면 DB를 비운다(`docker compose down -v`).
 
 ## 하루 파이프라인 (dailyJob)
 
-운영에서는 매일 KST 03:00에 `dailyJob`이 어제(UTC) 하루치를 reconcile → 복사 대기 → ingest → score 순서로 처리한다 (ingest-spec.md 8장). 로컬에서는 날짜를 지정해 돌린다.
+운영에서는 매일 KST 03:00에 `dailyJob`이 어제(KST) 하루치를 reconcile → 복사 대기 → ingest → score 순서로 처리한다 (ingest-spec.md 8장). 로컬에서는 날짜를 지정해 돌린다.
 
 ```bash
 scripts/make-local-sample.sh
@@ -80,7 +80,7 @@ scripts/make-local-sample.sh
 - 로컬 프로필은 복사 대기를 10초로 줄여 둔다. 수집 워커가 없어 재큐잉한 sample-c는 복사되지 않으므로, 10초 뒤 경고를 남기고 있는 파일로 적재한다.
 - `settle-delay=0s`를 주지 않으면 방금 적재한 trip은 24시간 뒤 실행까지 점수를 매기지 않는다.
 - 기대 로그: `S3 3건, Swift 2건, 누락 1건` → `1건이 복사되지 않아 있는 파일로 적재를 진행함` → `ingest chunk: …` → `score report chunk: 차량 1대, …`
-- 같은 날짜로 다시 띄우면 이미 끝난 날이라 실행되지 않는다. 다시 보려면 DB를 비운다.
+- 같은 날짜로 다시 띄우면 완료된 날짜라 `run`이 올라가 처음부터 다시 처리한다. 같은 레코드는 걸러지고 새로 종료된 trip이 없어 리포트는 더 생기지 않는다. 처음부터 보려면 DB를 비운다.
 
 ## 점수 시연 (더미 데이터)
 
