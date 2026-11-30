@@ -17,7 +17,7 @@ import com.pikachew.dangUBI.batch.ingest.port.TelemetryFileReader;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * ingestJob의 Reader: targetDate(UTC) 하루치 수집 파일 키를 키 순서로 하나씩 넘긴다.
+ * ingestJob의 Reader: targetDate(KST) 하루치 수집 파일 키를 키 순서로 하나씩 넘긴다.
  *
  * 몇 번째까지 읽었는지가 아니라 마지막으로 넘긴 키를 실행 기록에 남긴다. 실패한 실행을 다시 돌리면 그 키 다음부터 읽는다.
  * 그사이 앞쪽에 늦게 들어온 파일은 이어 읽기에서 빠지므로 rerun으로 다시 적재한다 (docs/ingest-spec.md 6장).

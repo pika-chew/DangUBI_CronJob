@@ -11,7 +11,7 @@ import com.pikachew.dangUBI.batch.ingest.dto.ParsedTelemetryFile;
  */
 public interface TelemetryFileReader {
 
-	/** 그날(UTC) 적재할 파일 키. 키 순서로 정렬해 돌려준다 */
+	/** 그날(KST) 적재할 파일 키. 키 순서로 정렬해 돌려준다 */
 	List<String> listFiles(LocalDate date);
 
 	/**
