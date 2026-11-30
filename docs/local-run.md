@@ -70,7 +70,7 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
 
 ## 하루 파이프라인 (dailyJob)
 
-운영에서는 매일 KST 03:00에 `dailyJob`이 어제(UTC) 하루치를 reconcile → 복사 대기 → ingest → score 순서로 처리한다 (ingest-spec.md 8장). 로컬에서는 날짜를 지정해 돌린다.
+운영에서는 매일 KST 03:00에 `dailyJob`이 어제(KST) 하루치를 reconcile → 복사 대기 → ingest → score 순서로 처리한다 (ingest-spec.md 8장). 로컬에서는 날짜를 지정해 돌린다.
 
 ```bash
 scripts/make-local-sample.sh
@@ -80,7 +80,7 @@ scripts/make-local-sample.sh
 - 로컬 프로필은 복사 대기를 10초로 줄여 둔다. 수집 워커가 없어 재큐잉한 sample-c는 복사되지 않으므로, 10초 뒤 경고를 남기고 있는 파일로 적재한다.
 - `settle-delay=0s`를 주지 않으면 방금 적재한 trip은 24시간 뒤 실행까지 점수를 매기지 않는다.
 - 기대 로그: `S3 3건, Swift 2건, 누락 1건` → `1건이 복사되지 않아 있는 파일로 적재를 진행함` → `ingest chunk: …` → `score report chunk: 차량 1대, …`
-- 같은 날짜로 다시 띄우면 이미 끝난 날이라 실행되지 않는다. 다시 보려면 DB를 비운다.
+- 같은 날짜로 다시 띄우면 완료된 날짜라 `run`이 올라가 처음부터 다시 처리한다. 같은 레코드는 걸러지고 새로 종료된 trip이 없어 리포트는 더 생기지 않는다. 처음부터 보려면 DB를 비운다.
 
 ## 점수 시연 (더미 데이터)
 
