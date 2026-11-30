@@ -17,7 +17,7 @@ import com.pikachew.dangUBI.domain.trip.entity.TripStatus;
  * scoreMetricStep의 Reader: 아직 지표가 없는 COMPLETED trip id를 id 순서로 넘긴다.
  *
  * 마지막으로 적재된 뒤 settle-delay가 지난 trip만 넘긴다. 지표는 한 번 만들면 다시 계산하지 않으므로,
- * 늦게 복사된 microtrip 파일을 rerun으로 적재할 시간을 둔다 (docs/score-spec.md 8장).
+ * 늦게 복사된 microtrip 파일을 같은 날짜로 다시 적재할 시간을 둔다 (docs/score-spec.md 8장).
  *
  * 엔티티가 아니라 id를 넘긴다. 페이지를 읽은 트랜잭션과 처리하는 chunk 트랜잭션이 다를 수 있어,
  * 엔티티는 Processor가 chunk 안에서 다시 읽는다.

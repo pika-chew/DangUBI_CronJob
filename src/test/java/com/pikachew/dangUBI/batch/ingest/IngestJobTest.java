@@ -1,10 +1,11 @@
 package com.pikachew.dangUBI.batch.ingest;
 
+import static com.pikachew.dangUBI.common.consts.BatchStaticValues.BATCH_RUN_PARAM;
+import static com.pikachew.dangUBI.common.consts.BatchStaticValues.BATCH_TARGET_DATE_PARAM;
 import static com.pikachew.dangUBI.common.consts.IngestStaticValues.INGEST_JOB_NAME;
 import static com.pikachew.dangUBI.domain.trip.model.TripSnapshotFixtures.microtrip;
 import static com.pikachew.dangUBI.domain.trip.model.TripSnapshotFixtures.trip;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -19,10 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.JobExecution;
-import org.springframework.batch.core.job.parameters.InvalidJobParametersException;
-import org.springframework.batch.core.job.parameters.JobParameters;
-import org.springframework.batch.core.job.parameters.JobParametersBuilder;
-import org.springframework.batch.core.launch.JobInstanceAlreadyCompleteException;
 import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.test.JobOperatorTestUtils;
 import org.springframework.batch.test.JobRepositoryTestUtils;
@@ -48,10 +45,10 @@ import com.pikachew.dangUBI.infra.swift.TelemetryFileFormatException;
 
 /**
  * Job 통합 테스트: H2 위에서 ingestJob 전체를 실행한다. Swift(포트)는 Mock으로 바꾼다.
- * 테스트 프로필은 chunk 크기가 1이라 파일 하나마다 커밋된다.
+ * 테스트 프로필은 chunk 크기가 1이라 파일 하나마다 커밋된다. targetDate는 --ubi.batch.ingest.target-date로 고정한다.
  */
 @SpringBatchTest
-@SpringBootTest
+@SpringBootTest(properties = "ubi.batch.ingest.target-date=2026-11-10")
 @ActiveProfiles("test")
 class IngestJobTest {
 
@@ -99,9 +96,11 @@ class IngestJobTest {
 	void 하루치_파일을_적재하고_COMPLETED로_끝난다() throws Exception {
 		givenTwoFiles();
 
-		JobExecution execution = jobOperatorTestUtils.startJob(params(DATE));
+		JobExecution execution = jobOperatorTestUtils.startJob();
 
 		assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+		assertThat(execution.getJobParameters().getString(BATCH_TARGET_DATE_PARAM)).isEqualTo(DATE);
+		assertThat(execution.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(1L);
 		StepExecution step = execution.getStepExecutions().iterator().next();
 		assertThat(step.getStepName()).isEqualTo(IngestStaticValues.INGEST_FILE_STEP_NAME);
 		assertThat(step.getReadCount()).isEqualTo(2);
@@ -114,27 +113,19 @@ class IngestJobTest {
 	}
 
 	@Test
-	void rerun으로_다시_적재해도_결과가_같다() throws Exception {
+	void 완료된_날짜를_다시_띄우면_새_실행으로_처음부터_적재하고_결과는_같다() throws Exception {
 		givenTwoFiles();
-		jobOperatorTestUtils.startJob(params(DATE));
+		JobExecution first = jobOperatorTestUtils.startJob();
 
-		JobExecution rerun = jobOperatorTestUtils.startJob(new JobParametersBuilder(params(DATE))
-				.addLong(IngestStaticValues.INGEST_RERUN_PARAM, 2L)
-				.toJobParameters());
+		JobExecution rerun = jobOperatorTestUtils.startJob();
 
 		assertThat(rerun.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+		assertThat(rerun.getJobInstanceId()).isNotEqualTo(first.getJobInstanceId());
+		assertThat(rerun.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(2L);
+		verify(telemetryFileReader, times(2)).read(FILE_A);
 		assertThat(tripRepository.count()).isEqualTo(1);
 		assertThat(microtripRepository.count()).isEqualTo(1);
 		assertThat(outboxRepository.count()).isEqualTo(2);
-	}
-
-	@Test
-	void 이미_완료된_날짜는_같은_파라미터로_다시_실행되지_않는다() throws Exception {
-		givenTwoFiles();
-		jobOperatorTestUtils.startJob(params(DATE));
-
-		assertThatThrownBy(() -> jobOperatorTestUtils.startJob(params(DATE)))
-				.isInstanceOf(JobInstanceAlreadyCompleteException.class);
 	}
 
 	@Test
@@ -142,7 +133,7 @@ class IngestJobTest {
 		given(telemetryFileReader.listFiles(LocalDate.parse(DATE))).willReturn(List.of(FILE_A));
 		given(telemetryFileReader.read(FILE_A)).willThrow(brokenFile(FILE_A));
 
-		JobExecution execution = jobOperatorTestUtils.startJob(params(DATE));
+		JobExecution execution = jobOperatorTestUtils.startJob();
 
 		assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
 		assertThat(execution.getAllFailureExceptions()).anyMatch(IngestJobTest::causedByUnreadableFile);
@@ -164,8 +155,8 @@ class IngestJobTest {
 		given(telemetryFileReader.read(FILE_A)).willReturn(fileA());
 		given(telemetryFileReader.read(FILE_B)).willThrow(brokenFile(FILE_B)).willReturn(fileB());
 
-		JobExecution failed = jobOperatorTestUtils.startJob(params(DATE));
-		JobExecution restarted = jobOperatorTestUtils.startJob(params(DATE));
+		JobExecution failed = jobOperatorTestUtils.startJob();
+		JobExecution restarted = jobOperatorTestUtils.startJob();
 
 		assertThat(failed.getStatus()).isEqualTo(BatchStatus.FAILED);
 		assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
@@ -174,12 +165,6 @@ class IngestJobTest {
 		verify(telemetryFileReader, times(2)).read(FILE_B);
 		assertThat(tripRepository.findByVehicleIdAndTid("vehicle-001", 354).orElseThrow().getStatus())
 				.isEqualTo(TripStatus.COMPLETED);
-	}
-
-	@Test
-	void targetDate가_없으면_실행되지_않는다() {
-		assertThatThrownBy(() -> jobOperatorTestUtils.startJob(new JobParameters()))
-				.isInstanceOf(InvalidJobParametersException.class);
 	}
 
 	private void givenTwoFiles() {
@@ -200,10 +185,6 @@ class IngestJobTest {
 
 	private static TelemetryFileFormatException brokenFile(String key) {
 		return new TelemetryFileFormatException("gz 파일을 읽지 못했습니다: " + key, new IOException("bad gzip"));
-	}
-
-	private static JobParameters params(String targetDate) {
-		return new JobParametersBuilder().addString(IngestStaticValues.INGEST_TARGET_DATE_PARAM, targetDate).toJobParameters();
 	}
 
 }
