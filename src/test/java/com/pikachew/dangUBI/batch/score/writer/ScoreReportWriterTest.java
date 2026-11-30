@@ -1,6 +1,6 @@
 package com.pikachew.dangUBI.batch.score.writer;
 
-import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_ZONE;
+import static com.pikachew.dangUBI.common.consts.TimeStaticValues.SERVICE_ZONE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
@@ -99,7 +99,7 @@ class ScoreReportWriterTest {
 
 		VehicleScoreReport report = reportRepository.findTopByVehicleIdOrderByIdDesc(vehicleId).orElseThrow();
 		assertThat(report.getVehicleId()).isEqualTo("0DS614RB2TT925001");
-		assertThat(report.getReportDate()).isEqualTo(LocalDate.now(SCORE_ZONE));
+		assertThat(report.getReportDate()).isEqualTo(LocalDate.now(SERVICE_ZONE));
 		assertThat(report.getPenalty()).isCloseTo(380 / 60.0, within(1e-9));
 		assertThat(report.getScore()).isCloseTo(100 - 380 / 60.0, within(1e-9));
 		assertThat(report.getScoreChange()).isNull();
@@ -116,7 +116,7 @@ class ScoreReportWriterTest {
 		VehicleScoreReportOutboxPayload payload = jsonMapper.readValue(outboxes.get(0).getPayload(), VehicleScoreReportOutboxPayload.class);
 		assertThat(payload.reportId()).isEqualTo(report.getId());
 		assertThat(payload.vehicleId()).isEqualTo("0DS614RB2TT925001");
-		assertThat(payload.reportDate()).isEqualTo(LocalDate.now(SCORE_ZONE).toString());
+		assertThat(payload.reportDate()).isEqualTo(LocalDate.now(SERVICE_ZONE).toString());
 		// 100 − 380/60 = 93.666… → 소수 둘째 자리로 반올림
 		assertThat(payload.score()).isEqualTo(93.67);
 		assertThat(payload.penalty()).isEqualTo(6.33);

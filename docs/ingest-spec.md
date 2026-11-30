@@ -5,8 +5,9 @@ S3 → Swift → MySQL로 이어지는 수집 데이터의 저장 경로, 파일
 
 ## 1. 원칙
 
-- **저장은 날짜로, trip은 MySQL에서 나눈다.** S3·Swift 경로는 날짜(UTC)로만 나눈다. 레코드마다 `vehicleId`와 `tid`가 들어 있으므로 trip 분리는 적재할 때 `(vehicleId, tid)`로 한다.
-- **하루의 기준은 UTC다.** 경로 날짜, Job 파라미터 `targetDate`, 실행 시각 모두 UTC로 맞춘다.
+- **저장은 날짜로, trip은 MySQL에서 나눈다.** S3·Swift 경로는 날짜(KST)로만 나눈다. 레코드마다 `vehicleId`와 `tid`가 들어 있으므로 trip 분리는 적재할 때 `(vehicleId, tid)`로 한다.
+- **하루의 기준은 KST다.** 경로 날짜, Job 파라미터 `targetDate`, 실행 시각, 야간 시간대, 리포트 날짜 모두 KST(Asia/Seoul)로 맞춘다.
+- **DB 시각은 UTC로 저장한다.** 시점(`Instant`)이라 날짜 기준과 따로 간다. 화면에 보일 때 KST로 바꾼다.
 - **S3 키와 Swift 키는 같다.** 키 변환 규칙을 두지 않는다.
 - **원본은 Swift에 남는다.** MySQL에는 해석한 값만 넣는다. 해석 규칙이 바뀌면 Swift에서 다시 적재한다.
 
@@ -17,7 +18,7 @@ s3://{bucket}/firehose/processed/year={yyyy}/month={MM}/day={dd}/hour={HH}/{파�
 swift://{container}/firehose/processed/year={yyyy}/month={MM}/day={dd}/hour={HH}/{파일 이름}.jsonl.gz   ← S3 키 그대로
 ```
 
-- `year={yyyy}/month={MM}/day={dd}/hour={HH}`는 Firehose가 레코드를 받은 시각(UTC)이다. 단말기 시각(`clt`, `stt` 등)과 다를 수 있다.
+- `year={yyyy}/month={MM}/day={dd}/hour={HH}`는 Firehose가 레코드를 받은 시각(KST)이다. 단말기 시각(`clt`, `stt` 등)과 다를 수 있다.
 - 한 파일에 ty=3(trip)과 ty=4(microtrip)가 섞여 있을 수 있다. 차량·trip별로 파일을 나누지 않는다.
 - 버킷·컨테이너 이름은 환경 설정으로 주입하고 코드에 넣지 않는다.
 
@@ -37,6 +38,7 @@ trip 분리는 MySQL에서 하므로 경로로 나눌 이득이 없다.
 | --- | --- |
 | Dynamic partitioning | 끔 |
 | S3 bucket prefix | `firehose/processed/year=!{timestamp:yyyy}/month=!{timestamp:MM}/day=!{timestamp:dd}/hour=!{timestamp:HH}/` |
+| S3 bucket prefix 시간대 (Time zone) | `Asia/Seoul`. 기본값은 UTC이므로 꼭 바꾼다 |
 | S3 bucket error output prefix | `firehose/errors/!{firehose:error-output-type}/!{timestamp:yyyy/MM/dd/HH}/` |
 | Compression | GZIP |
 | File extension format | `.jsonl.gz` |
@@ -69,8 +71,8 @@ trip 분리는 MySQL에서 하므로 경로로 나눌 이득이 없다.
 
 ### 실행
 
-- 파라미터: `targetDate` (필수, yyyy-MM-dd, UTC), `rerun` (선택, 정수)
-- `firehose/processed/{targetDate}/` 아래 `.gz` 파일을 키 순서로 읽는다.
+- 파라미터: `targetDate` (필수, yyyy-MM-dd, KST), `rerun` (선택, 정수)
+- `firehose/processed/year={yyyy}/month={MM}/day={dd}/`(targetDate) 아래 `.gz` 파일을 키 순서로 읽는다.
 - 실패한 실행은 같은 파라미터로 다시 실행하면 멈춘 곳부터 이어서 처리한다.
 - 실행 중에 프로세스가 죽어 STARTED로 남은 실행도 같다. 다시 띄우면 Job을 시작하기 전에 남은 실행을 FAILED로 정리하고, 마지막으로 커밋된 chunk 다음부터 이어서 처리한다.
 - 이미 COMPLETED된 날짜를 다시 적재하려면 `rerun=2`처럼 이전에 쓰지 않은 값을 붙인다. Spring Batch는 같은 파라미터로 완료된 Job을 다시 실행하지 않기 때문이다.
@@ -125,10 +127,10 @@ ingestJob Writer가 trip을 저장하는 chunk 트랜잭션 안에서 함께 기
 
 "어디까지 읽었나"는 Spring Batch 실행 기록(`targetDate`별 JobInstance)으로 관리한다. 파일별 처리 기록 표는 두지 않는다.
 
-## 8. 하루 실행 순서 (UTC)
+## 8. 하루 실행 순서 (KST)
 
-매일 **KST 03:00(전날 UTC 18:00)**에 `dailyJob` 하나를 실행한다. 파라미터 없이 띄우면 `targetDate` = 어제(UTC) = D다.
-실행 시각이 UTC로는 전날이라, D는 KST 날짜로 이틀 전 UTC 하루다. 예를 들어 KST 11-28 03:00 실행은 11-26을 처리한다. D가 끝난 지 18시간 뒤라 그날 파일이 모두 들어와 있다.
+매일 **KST 03:00**에 `dailyJob` 하나를 실행한다. 파라미터 없이 띄우면 `targetDate` = 어제(KST) = D다.
+예를 들어 KST 12-01 03:00 실행은 11-30을 처리한다. D가 끝난 지 3시간 뒤라 Firehose 버퍼와 Swift 복사가 끝나 있다. 늦게 복사된 파일은 1–2단계가 재큐잉하고 기다린다.
 
 | 순서 | Step | 내용 |
 | --- | --- | --- |
@@ -137,9 +139,13 @@ ingestJob Writer가 trip을 저장하는 chunk 트랜잭션 안에서 함께 기
 | 3 | `ingestFileStep` | D일 Swift 파일을 MySQL에 적재한다 |
 | 4 | `scoreMetricStep` → `scoreReportStep` | 적재 후 24시간이 지난 trip의 점수 지표와 차량 리포트·outbox 이벤트를 남긴다 (score-spec.md 8장) |
 
-- 3–4가 실패하면 Job을 멈춘다. 같은 날짜로 다시 띄우면(같은 날 다시 실행) 실패한 Step부터 이어서 처리한다.
+- 실행 단위(JobInstance)는 `targetDate`와 `run`(같은 날짜의 몇 번째 실행인지)으로 정한다. `run`은 Job이 붙이고, 그 날짜의 마지막 실행 상태로 정한다.
+  - 처음 도는 날짜는 `run=1`이다.
+  - 마지막 실행이 실패·중단이면 같은 `run`으로 띄워 실패한 Step부터 이어서 처리한다. 프로세스가 죽어 STARTED로 남은 실행도 먼저 FAILED로 정리한 뒤 이어서 처리한다.
+  - 마지막 실행이 완료(COMPLETED, ABANDONED)면 `run`을 올려 처음부터 다시 처리한다. 적재는 `idempotencyKey`로, 점수는 아직 지표가 없는 trip만 잡아 중복으로 쌓이지 않는다.
+- 3–4가 실패하면 Job을 멈춘다. 같은 날짜로 다시 띄우면 실패한 Step부터 이어서 처리한다.
 - 1–2가 실패하면(재큐잉 일부 실패, S3 조회 실패 등) 뒤 Step은 그대로 진행해 Swift에 있는 파일을 적재하고, Job은 FAILED로 끝난다. 종료 코드가 0이 아니라 K8s CronJob 실패 알림으로 알 수 있다. 이때 실패한 Step은 ABANDONED가 되어 같은 날짜로 다시 띄워도 다시 돌지 않으므로, 재큐잉은 `reconcileJob targetDate=D`로 따로 돌린다.
-- 대기 시간 안에 복사되지 않은 파일은 경고 로그에 건수와 앞부분 10개 키가 남는다. 복사된 뒤 `ingestJob targetDate=D rerun=2`로 다시 적재한다. 자동 재검토 Job은 아직 없다.
+- 대기 시간 안에 복사되지 않은 파일은 경고 로그에 건수와 앞부분 10개 키가 남는다. 복사된 뒤 `dailyJob`을 `--ubi.batch.daily.target-date=D`로 다시 띄우거나 `ingestJob targetDate=D rerun=2`로 다시 적재한다. 자동 재검토 Job은 아직 없다.
 - 특정 날짜를 돌릴 때는 `--ubi.batch.daily.target-date=2026-11-20`을 주거나 개별 Job(`reconcileJob`, `ingestJob`, `scoreJob`)을 쓴다. 개별 Job은 수동 재실행용으로 남겨 둔다.
 - dailyJob과 개별 Job을 같은 시각에 함께 돌리지 않는다. 같은 trip을 동시에 처음 만들면 유니크 충돌로 실패한다(IngestFileWriter TODO).
 
@@ -168,3 +174,16 @@ spec:
               image: dangubi-cronjob   # kustomization.yaml images 항목의 name
               args: ["--spring.batch.job.name=dailyJob"]
 ```
+
+### UTC → KST 전환 (2026-11, 한 번만)
+
+이전에는 경로 날짜와 `targetDate`가 UTC였다. 운영 기록상 UTC 11-28 폴더까지 처리했다.
+
+1. Firehose의 S3 bucket prefix 시간대를 `Asia/Seoul`로 바꾼다 (3장). 바꾼 시각부터 새 파일은 KST 날짜·시각 폴더에 쌓인다.
+2. KST 날짜 기준 dailyJob이 든 이미지를 배포한다. CronJob 스케줄(KST 03:00)은 그대로 둔다.
+3. 남은 UTC 폴더를 수동으로 처리한다. CronJob 실행 시각(KST 03:00)과 겹치지 않게 돌린다.
+   - `day=11-29`: 자동 실행이 고르지 않는 날짜라 `--spring.batch.job.name=dailyJob --ubi.batch.daily.target-date=2026-11-29`로 한 번 돌린다.
+   - 11-29부터 배포 뒤 첫 자동 실행이 고르는 날짜 사이에 처리되지 않은 날짜가 있으면 그 날짜도 같은 방법으로 돌린다.
+4. 1번은 2번보다 먼저 한다. 2번이 먼저 나가면 KST 03:00 실행이 아직 UTC로 쓰이는 폴더를 읽어 그 뒤에 들어오는 파일을 놓친다. 그렇게 됐으면 1번을 끝낸 뒤 그 날짜를 다시 띄운다. 완료된 날짜는 `run`이 올라가 다시 처리한다.
+
+전환한 날 폴더 하나에는 전환 전 UTC 시각 폴더(`hour=00` 등)와 전환 후 KST 시각 폴더가 섞인다. 시각 폴더 이름이 겹치지 않고, 레코드마다 한 폴더에만 들어가므로 빠지거나 두 번 들어가는 파일은 없다. 그 시점에 KST 하루와 폴더가 정확히 맞지는 않지만, 점수는 날짜가 아니라 trip 단위로 계산하므로 결과는 같다.

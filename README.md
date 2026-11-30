@@ -19,7 +19,8 @@ java -jar build/libs/dangUBI-0.0.1-SNAPSHOT.jar \
   - Spring Batch 메타 테이블(`BATCH_*`): `spring.batch.jdbc.initialize-schema=always`
   - 업무 테이블(`trip`, `trip_microtrip`, `outbox`): `src/main/resources/db/trip-schema-mysql.sql`
 - 운영은 둘 다 자동으로 만들지 않는다. 배포 전에 `spring-batch-core` jar 안의 `org/springframework/batch/core/schema-mysql.sql`과 `db/trip-schema-mysql.sql`을 실행해 둔다.
-- Job 파라미터는 `key=value` 형식으로 넘긴다. 같은 파라미터로 이미 COMPLETED된 Job은 다시 돌지 않는다.
+- Job 파라미터는 `key=value` 형식으로 넘긴다. 같은 파라미터로 이미 COMPLETED된 Job은 다시 돌지 않는다. dailyJob은 예외로, 완료된 날짜를 다시 띄우면 `run`을 올려 다시 처리한다.
+- 날짜는 모두 KST 기준이다(경로 날짜, `targetDate`). DB 시각 컬럼은 UTC로 저장한다.
 - 실행 중에 프로세스가 죽으면(kill, OOM, 파드 축출) 실행이 STARTED로 남는다. 다음에 같은 Job을 띄우면 남은 실행을 먼저 FAILED로 정리하고 이어서 재시작한다(`StaleJobExecutionRecoveryRunner`). 같은 Job을 동시에 두 개 띄우지 않는다는 전제다.
 - 종료 코드: 성공 0, 실패 1.
 
@@ -27,8 +28,9 @@ java -jar build/libs/dangUBI-0.0.1-SNAPSHOT.jar \
 
 | Job | 파라미터 | 설명 |
 | --- | --- | --- |
-| `reconcileJob` | `targetDate` (필수, yyyy-MM-dd) | S3 원본 목록과 Swift 목록을 키로 비교해 Swift에 없는 객체를 SQS로 재큐잉한다. 직접 복사하지 않는다 |
-| `ingestJob` | `targetDate` (필수, yyyy-MM-dd, UTC), `rerun` (선택, 정수) | Swift에 저장된 그날 수집 파일(gz JSONL)을 읽어 trip·microtrip을 MySQL에 적재한다. 실패한 실행은 같은 파라미터로 다시 돌리면 멈춘 파일 다음부터 이어서 처리한다. 완료된 날짜를 다시 적재하려면 `rerun=2`처럼 이전에 쓰지 않은 값을 붙인다. 다시 적재해도 중복으로 쌓이지 않는다 |
+| `dailyJob` | 없음 (`targetDate` = 어제(KST)와 `run`을 Job이 붙인다) | 운영에서 매일 KST 03:00에 도는 하루 파이프라인. reconcile → 복사 대기 → ingest → score. 실패한 날짜는 다시 띄우면 실패한 Step부터 이어서, 완료된 날짜는 처음부터 다시 처리한다. 날짜 지정은 `--ubi.batch.daily.target-date=2026-11-20` |
+| `reconcileJob` | `targetDate` (필수, yyyy-MM-dd, KST) | S3 원본 목록과 Swift 목록을 키로 비교해 Swift에 없는 객체를 SQS로 재큐잉한다. 직접 복사하지 않는다 |
+| `ingestJob` | `targetDate` (필수, yyyy-MM-dd, KST), `rerun` (선택, 정수) | Swift에 저장된 그날 수집 파일(gz JSONL)을 읽어 trip·microtrip을 MySQL에 적재한다. 실패한 실행은 같은 파라미터로 다시 돌리면 멈춘 파일 다음부터 이어서 처리한다. 완료된 날짜를 다시 적재하려면 `rerun=2`처럼 이전에 쓰지 않은 값을 붙인다. 다시 적재해도 중복으로 쌓이지 않는다 |
 
 저장 경로, 파일 형식, 적재 규칙은 [docs/ingest-spec.md](docs/ingest-spec.md)에 있다.
 

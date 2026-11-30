@@ -34,7 +34,7 @@ ubi:
       requeue-wait-timeout: 30m
       # Swift 목록을 다시 확인하는 간격
       requeue-poll-interval: 1m
-      # 처리할 날짜(UTC). 비우면 어제(UTC). 로컬 시연·수동 실행에서만 --ubi.batch.daily.target-date=2026-11-20으로 준다
+      # 처리할 날짜(KST). 비우면 어제(KST). 로컬 시연·수동 실행에서만 --ubi.batch.daily.target-date=2026-11-20으로 준다
       # target-date:
     # 안전운전 점수 (docs/score-spec.md 9장)
     score:

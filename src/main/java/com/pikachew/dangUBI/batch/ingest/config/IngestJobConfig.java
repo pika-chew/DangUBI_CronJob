@@ -23,7 +23,7 @@ import com.pikachew.dangUBI.batch.ingest.reader.IngestFileReader;
 import com.pikachew.dangUBI.batch.ingest.writer.IngestFileWriter;
 
 /**
- * ingestJob: targetDate(UTC) 하루치 Swift 수집 파일을 MySQL에 적재한다 (docs/ingest-spec.md 6장).
+ * ingestJob: targetDate(KST) 하루치 Swift 수집 파일을 MySQL에 적재한다 (docs/ingest-spec.md 6장).
  *
  * 실행: --spring.batch.job.name=ingestJob targetDate=2026-11-10
  * 이미 완료된 날짜를 다시 적재: targetDate=2026-11-10 rerun=2 (이전에 쓰지 않은 값)

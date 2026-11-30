@@ -8,7 +8,7 @@
 #   docker run --rm --env-file .env dangubi-cronjob --spring.batch.job.name=sampleJob targetDate=2026-11-08
 FROM eclipse-temurin:17-jre-noble
 
-# targetDate 계산·로그 시각이 UTC로 하루 밀리지 않도록 한국 시간으로 둔다
+# 로그 시각을 KST로 찍는다. targetDate는 코드가 KST로 계산하므로 이 값과 상관없다
 ENV TZ=Asia/Seoul
 
 # 고정 UID로 root가 아닌 사용자로 실행한다 (K8s runAsNonRoot는 숫자 UID여야 확인할 수 있다)

@@ -1,7 +1,5 @@
 package com.pikachew.dangUBI.common.consts;
 
-import java.time.ZoneId;
-
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -32,8 +30,6 @@ public final class ScoreStaticValues {
 	public static final int SCORE_MICROTRIP_INTERVAL_SECONDS = 2;
 	public static final double SCORE_SECONDS_PER_HOUR = 3600.0;
 	public static final double SCORE_METERS_PER_KM = 1000.0;
-	/** 야간 시간대와 하루 리포트 날짜의 기준 */
-	public static final ZoneId SCORE_ZONE = ZoneId.of("Asia/Seoul");
 
 	// 점수 (6장)
 	public static final double SCORE_MAX = 100.0;
