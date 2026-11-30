@@ -29,14 +29,13 @@ echo "== 2. 애플리케이션 빌드"
 ./gradlew -q bootJar
 JAR="$(ls build/libs/*.jar | grep -v -- '-plain' | head -1)"
 
-# 같은 날짜를 다시 적재할 수 있도록 실행마다 다른 rerun 값을 붙인다. 이미 넣은 레코드는 idempotencyKey로 걸러진다
-RERUN="$(date +%s)"
+# 완료된 날짜를 다시 띄우면 run이 올라가 다시 적재한다. 이미 넣은 레코드는 idempotencyKey로 걸러진다
 while read -r target_date; do
 	[ -z "$target_date" ] && continue
 	echo
 	echo "== 3. ingestJob targetDate=$target_date"
 	java -jar "$JAR" --spring.profiles.active=local --spring.batch.job.name=ingestJob \
-		"targetDate=$target_date" "rerun=$RERUN" | grep -E "ingest chunk|Job: \[" || true
+		"--ubi.batch.ingest.target-date=$target_date" | grep -E "ingest chunk|Job: \[" || true
 done < "$UBI_LOCAL_STORAGE_ROOT/score-sample-dates.txt"
 
 echo

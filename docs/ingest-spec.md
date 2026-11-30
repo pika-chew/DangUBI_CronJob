@@ -71,11 +71,12 @@ trip 분리는 MySQL에서 하므로 경로로 나눌 이득이 없다.
 
 ### 실행
 
-- 파라미터: `targetDate` (필수, yyyy-MM-dd, KST), `rerun` (선택, 정수)
+- 실행: `--spring.batch.job.name=ingestJob --ubi.batch.ingest.target-date=yyyy-MM-dd` (KST, 비우면 어제)
+- 파라미터: `targetDate`, `run`. Job이 붙인다(8장의 `run` 규칙과 같다). 명령줄 `key=value` 파라미터는 Spring Batch가 버린다.
 - `firehose/processed/year={yyyy}/month={MM}/day={dd}/`(targetDate) 아래 `.gz` 파일을 키 순서로 읽는다.
-- 실패한 실행은 같은 파라미터로 다시 실행하면 멈춘 곳부터 이어서 처리한다.
+- 실패한 날짜를 같은 날짜로 다시 띄우면 멈춘 곳부터 이어서 처리한다.
 - 실행 중에 프로세스가 죽어 STARTED로 남은 실행도 같다. 다시 띄우면 Job을 시작하기 전에 남은 실행을 FAILED로 정리하고, 마지막으로 커밋된 chunk 다음부터 이어서 처리한다.
-- 이미 COMPLETED된 날짜를 다시 적재하려면 `rerun=2`처럼 이전에 쓰지 않은 값을 붙인다. Spring Batch는 같은 파라미터로 완료된 Job을 다시 실행하지 않기 때문이다.
+- 이미 COMPLETED된 날짜를 다시 띄우면 `run`이 올라가 처음부터 다시 적재한다.
 - 다시 적재해도 결과가 같다. 이미 넣은 레코드는 `idempotencyKey`로 걸러진다.
 
 ### 줄 해석
@@ -144,8 +145,8 @@ ingestJob Writer가 trip을 저장하는 chunk 트랜잭션 안에서 함께 기
   - 마지막 실행이 실패·중단이면 같은 `run`으로 띄워 실패한 Step부터 이어서 처리한다. 프로세스가 죽어 STARTED로 남은 실행도 먼저 FAILED로 정리한 뒤 이어서 처리한다.
   - 마지막 실행이 완료(COMPLETED, ABANDONED)면 `run`을 올려 처음부터 다시 처리한다. 적재는 `idempotencyKey`로, 점수는 아직 지표가 없는 trip만 잡아 중복으로 쌓이지 않는다.
 - 3–4가 실패하면 Job을 멈춘다. 같은 날짜로 다시 띄우면 실패한 Step부터 이어서 처리한다.
-- 1–2가 실패하면(재큐잉 일부 실패, S3 조회 실패 등) 뒤 Step은 그대로 진행해 Swift에 있는 파일을 적재하고, Job은 FAILED로 끝난다. 종료 코드가 0이 아니라 K8s CronJob 실패 알림으로 알 수 있다. 이때 실패한 Step은 ABANDONED가 되어 같은 날짜로 다시 띄워도 다시 돌지 않으므로, 재큐잉은 `reconcileJob targetDate=D`로 따로 돌린다.
-- 대기 시간 안에 복사되지 않은 파일은 경고 로그에 건수와 앞부분 10개 키가 남는다. 복사된 뒤 `dailyJob`을 `--ubi.batch.daily.target-date=D`로 다시 띄우거나 `ingestJob targetDate=D rerun=2`로 다시 적재한다. 자동 재검토 Job은 아직 없다.
+- 1–2가 실패하면(재큐잉 일부 실패, S3 조회 실패 등) 뒤 Step은 그대로 진행해 Swift에 있는 파일을 적재하고, Job은 FAILED로 끝난다. 종료 코드가 0이 아니라 K8s CronJob 실패 알림으로 알 수 있다. 이때 실패한 Step은 ABANDONED가 되어 같은 날짜로 다시 띄워도 다시 돌지 않으므로, 재큐잉은 `reconcileJob`을 `--ubi.batch.reconcile.target-date=D`로 따로 돌린다.
+- 대기 시간 안에 복사되지 않은 파일은 경고 로그에 건수와 앞부분 10개 키가 남는다. 복사된 뒤 `dailyJob`이나 `ingestJob`을 같은 날짜(`--ubi.batch.{daily|ingest}.target-date=D`)로 다시 띄운다. 자동 재검토 Job은 아직 없다.
 - 특정 날짜를 돌릴 때는 `--ubi.batch.daily.target-date=2026-11-20`을 주거나 개별 Job(`reconcileJob`, `ingestJob`, `scoreJob`)을 쓴다. 개별 Job은 수동 재실행용으로 남겨 둔다.
 - dailyJob과 개별 Job을 같은 시각에 함께 돌리지 않는다. 같은 trip을 동시에 처음 만들면 유니크 충돌로 실패한다(IngestFileWriter TODO).
 

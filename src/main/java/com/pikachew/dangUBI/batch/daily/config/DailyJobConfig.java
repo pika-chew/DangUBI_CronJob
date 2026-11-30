@@ -1,9 +1,9 @@
 package com.pikachew.dangUBI.batch.daily.config;
 
+import static com.pikachew.dangUBI.common.consts.BatchStaticValues.BATCH_RUN_PARAM;
+import static com.pikachew.dangUBI.common.consts.BatchStaticValues.BATCH_TARGET_DATE_PARAM;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_JOB_NAME;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_REQUEUE_WAIT_STEP_NAME;
-import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_RUN_PARAM;
-import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_TARGET_DATE_PARAM;
 import static com.pikachew.dangUBI.common.consts.TimeStaticValues.SERVICE_ZONE;
 
 import java.time.Clock;
@@ -20,6 +20,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import com.pikachew.dangUBI.batch.common.incrementer.TargetDateRunIncrementer;
 import com.pikachew.dangUBI.batch.daily.decider.DailyResultDecider;
 import com.pikachew.dangUBI.batch.daily.tasklet.RequeueWaitTasklet;
 
@@ -27,7 +28,7 @@ import com.pikachew.dangUBI.batch.daily.tasklet.RequeueWaitTasklet;
  * dailyJob: 어제(KST) 하루치를 reconcile → 복사 대기 → ingest → score 순서로 처리한다 (docs/ingest-spec.md 8장).
  *
  * 실행: --spring.batch.job.name=dailyJob   (매일 KST 03:00, K8s CronJob)
- * 파라미터는 받지 않는다. DailyTargetDateIncrementer가 targetDate = 어제(KST)와 run(같은 날짜의 몇 번째 실행인지)을 붙인다.
+ * 파라미터는 받지 않는다. TargetDateRunIncrementer가 targetDate = 어제(KST)와 run(같은 날짜의 몇 번째 실행인지)을 붙인다.
  * 특정 날짜를 돌리려면 --ubi.batch.daily.target-date=2026-11-20을 주거나 개별 Job(reconcileJob, ingestJob, scoreJob)을 쓴다.
  * 이미 완료된 날짜를 다시 띄우면 run이 올라가 처음부터 다시 처리한다.
  *
@@ -51,8 +52,8 @@ public class DailyJobConfig {
 			Step dailyRequeueWaitStep, Step ingestFileStep, Step scoreMetricStep, Step scoreReportStep) {
 		DailyResultDecider resultDecider = new DailyResultDecider();
 		return new JobBuilder(DAILY_JOB_NAME, jobRepository)
-				.incrementer(new DailyTargetDateIncrementer(Clock.system(SERVICE_ZONE), dailyProperties.targetDate(), jobRepository))
-				.validator(new DefaultJobParametersValidator(new String[] {DAILY_TARGET_DATE_PARAM}, new String[] {DAILY_RUN_PARAM}))
+				.incrementer(new TargetDateRunIncrementer(DAILY_JOB_NAME, Clock.system(SERVICE_ZONE), dailyProperties.targetDate(), jobRepository))
+				.validator(new DefaultJobParametersValidator(new String[] {BATCH_TARGET_DATE_PARAM, BATCH_RUN_PARAM}, new String[0]))
 				.start(reconcileStep).on("*").to(dailyRequeueWaitStep)
 				.from(dailyRequeueWaitStep).on("*").to(ingestFileStep)
 				.from(ingestFileStep).next(scoreMetricStep).next(scoreReportStep)

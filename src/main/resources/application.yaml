@@ -23,11 +23,16 @@ spring:
 
 ubi:
   batch:
+    reconcile:
+      # 처리할 날짜(KST). 비우면 어제(KST). 수동 실행에서 --ubi.batch.reconcile.target-date=2026-11-20으로 준다
+      # target-date:
     ingest:
       # chunk 하나에 담는 수집 파일 수. chunk마다 커밋된다.
       # [MEMORY RISK] 이 값만큼의 파일 내용과 엔티티가 커밋 전까지 한꺼번에 힙에 올라간다.
       #               운영 최대 파일 크기 × 이 값이 힙 한도 안에 들어오는지 장애 테스트로 확인한다. (임시값)
       chunk-size: 10
+      # 처리할 날짜(KST). 비우면 어제(KST). 수동 실행에서 --ubi.batch.ingest.target-date=2026-11-20으로 준다
+      # target-date:
     # 하루 파이프라인: reconcile → 복사 대기 → ingest → score (docs/ingest-spec.md 8장)
     daily:
       # 재큐잉한 파일이 Swift에 복사되기를 기다리는 최대 시간. 지나면 있는 파일만 적재한다
@@ -44,7 +49,7 @@ ubi:
       chunk-size: 100
       # 같은 묶음이 이 간격 안에 이어지면 한 번의 기동으로 센다. microtrip 전송 주기 2초 × 2
       maneuver-gap: 4s
-      # trip이 마지막으로 적재된 뒤 이만큼 지나야 점수를 매긴다. 늦게 복사된 파일을 rerun으로 다시 적재할 시간을 둔다
+      # trip이 마지막으로 적재된 뒤 이만큼 지나야 점수를 매긴다. 늦게 복사된 파일을 같은 날짜로 다시 적재할 시간을 둔다
       settle-delay: 24h
       # 과속거리 1km당, 급가속·급감속·급회전 1회당 가중치
       weights:

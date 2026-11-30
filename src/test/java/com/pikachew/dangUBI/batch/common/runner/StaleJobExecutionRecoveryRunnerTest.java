@@ -19,8 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.JobExecution;
-import org.springframework.batch.core.job.parameters.JobParameters;
-import org.springframework.batch.core.job.parameters.JobParametersBuilder;
+import org.springframework.batch.core.job.UnexpectedJobExecutionException;
 import org.springframework.batch.core.launch.JobExecutionAlreadyRunningException;
 import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.batch.core.repository.JobRepository;
@@ -37,7 +36,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.pikachew.dangUBI.batch.ingest.dto.ParsedTelemetryFile;
 import com.pikachew.dangUBI.batch.ingest.port.TelemetryFileReader;
-import com.pikachew.dangUBI.common.consts.IngestStaticValues;
 import com.pikachew.dangUBI.domain.outbox.repository.OutboxRepository;
 import com.pikachew.dangUBI.domain.trip.repository.TripMicrotripRepository;
 import com.pikachew.dangUBI.domain.trip.repository.TripRepository;
@@ -45,10 +43,10 @@ import com.pikachew.dangUBI.infra.swift.TelemetryFileFormatException;
 
 /**
  * DB 통합 테스트: 프로세스가 죽어 STARTED로 남은 ingestJob 실행을 정리하고 이어서 재시작하는지 본다.
- * 테스트 프로필은 chunk 크기가 1이라 파일 하나마다 커밋된다.
+ * 테스트 프로필은 chunk 크기가 1이라 파일 하나마다 커밋된다. targetDate는 --ubi.batch.ingest.target-date로 고정한다.
  */
 @SpringBatchTest
-@SpringBootTest
+@SpringBootTest(properties = "ubi.batch.ingest.target-date=2026-11-10")
 @ActiveProfiles("test")
 class StaleJobExecutionRecoveryRunnerTest {
 
@@ -100,11 +98,13 @@ class StaleJobExecutionRecoveryRunnerTest {
 	@Test
 	void 갑자기_죽어_STARTED로_남은_실행을_정리하면_멈춘_파일부터_이어서_처리한다() throws Exception {
 		long crashedId = crashedAfterFirstFile();
-		assertThatThrownBy(() -> jobOperatorTestUtils.startJob(params()))
-				.isInstanceOf(JobExecutionAlreadyRunningException.class);
+		// incrementer가 있는 Job은 Spring Batch가 이미 실행 중이라는 예외를 감싸서 던진다
+		assertThatThrownBy(() -> jobOperatorTestUtils.startJob())
+				.isInstanceOf(UnexpectedJobExecutionException.class)
+				.hasCauseInstanceOf(JobExecutionAlreadyRunningException.class);
 
 		runner(INGEST_JOB_NAME).run(null);
-		JobExecution restarted = jobOperatorTestUtils.startJob(params());
+		JobExecution restarted = jobOperatorTestUtils.startJob();
 
 		JobExecution recovered = jobRepository.getJobExecution(crashedId);
 		assertThat(recovered.getStatus()).isEqualTo(BatchStatus.FAILED);
@@ -141,7 +141,7 @@ class StaleJobExecutionRecoveryRunnerTest {
 		given(telemetryFileReader.listFiles(LocalDate.parse(DATE))).willReturn(List.of(FILE_A, FILE_B));
 		given(telemetryFileReader.read(FILE_A)).willReturn(fileA());
 		given(telemetryFileReader.read(FILE_B)).willThrow(brokenFile()).willReturn(fileB());
-		JobExecution execution = jobOperatorTestUtils.startJob(params());
+		JobExecution execution = jobOperatorTestUtils.startJob();
 		for (StepExecution step : execution.getStepExecutions()) {
 			step.setStatus(BatchStatus.STARTED);
 			step.setEndTime(null);
@@ -171,10 +171,6 @@ class StaleJobExecutionRecoveryRunnerTest {
 
 	private static TelemetryFileFormatException brokenFile() {
 		return new TelemetryFileFormatException("gz 파일을 읽지 못했습니다: " + FILE_B, new IOException("bad gzip"));
-	}
-
-	private static JobParameters params() {
-		return new JobParametersBuilder().addString(IngestStaticValues.INGEST_TARGET_DATE_PARAM, DATE).toJobParameters();
 	}
 
 }

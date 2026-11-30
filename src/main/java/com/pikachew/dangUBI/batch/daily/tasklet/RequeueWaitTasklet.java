@@ -31,7 +31,7 @@ import lombok.extern.slf4j.Slf4j;
  * 키 수백 건이면 넘쳐 Job이 멈추고, 누락이 많은 날일수록 이 Step이 필요하기 때문이다.
  * S3 목록은 처음에 한 번 읽고, Swift 목록만 다시 확인한다.
  *
- * 제한 시간이 지나면 남은 키 수와 일부를 경고로 남기고 끝낸다. 적재는 있는 파일로 진행하고, 늦게 복사된 파일은 rerun으로 적재한다.
+ * 제한 시간이 지나면 남은 키 수와 일부를 경고로 남기고 끝낸다. 적재는 있는 파일로 진행하고, 늦게 복사된 파일은 같은 날짜로 다시 띄워 적재한다.
  * StepExecution 기록: writeCount = 기다리는 동안 복사가 확인된 키 수, filterCount = 제한 시간까지 복사되지 않은 키 수.
  *
  * DB를 쓰지 않고 오래 기다리므로, Step은 DB 트랜잭션 없이 실행한다 (DailyJobConfig).
@@ -75,7 +75,7 @@ public class RequeueWaitTasklet implements Tasklet {
 				return RepeatStatus.FINISHED;
 			}
 			if (System.nanoTime() >= deadline) {
-				log.warn("requeue wait {}: {} 동안 {}건이 복사되지 않아 있는 파일로 적재를 진행함. 복사된 뒤 rerun으로 다시 적재해야 함. 일부: {}",
+				log.warn("requeue wait {}: {} 동안 {}건이 복사되지 않아 있는 파일로 적재를 진행함. 복사된 뒤 같은 날짜로 다시 띄워 적재해야 함. 일부: {}",
 						targetDate, dailyProperties.requeueWaitTimeout(), remaining.size(), sample(remaining));
 				contribution.incrementWriteCount(waiting.size() - remaining.size());
 				contribution.incrementFilterCount(remaining.size());

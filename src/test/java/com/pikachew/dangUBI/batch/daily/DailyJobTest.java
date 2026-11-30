@@ -1,8 +1,8 @@
 package com.pikachew.dangUBI.batch.daily;
 
+import static com.pikachew.dangUBI.common.consts.BatchStaticValues.BATCH_RUN_PARAM;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_JOB_NAME;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_REQUEUE_WAIT_STEP_NAME;
-import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_RUN_PARAM;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_TARGET_DATE_PARAM;
 import static com.pikachew.dangUBI.common.consts.IngestStaticValues.INGEST_FILE_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.ReconcileStaticValues.RECONCILE_STEP_NAME;
@@ -241,8 +241,8 @@ class DailyJobTest {
 		assertThat(first.getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(second.getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(second.getJobInstanceId()).isNotEqualTo(first.getJobInstanceId());
-		assertThat(first.getJobParameters().getLong(DAILY_RUN_PARAM)).isEqualTo(1L);
-		assertThat(second.getJobParameters().getLong(DAILY_RUN_PARAM)).isEqualTo(2L);
+		assertThat(first.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(1L);
+		assertThat(second.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(2L);
 		assertThat(second.getJobParameters().getString(DAILY_TARGET_DATE_PARAM)).isEqualTo("2026-11-10");
 		assertThat(second.getStepExecutions()).extracting(StepExecution::getStepName).containsExactly(
 				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME);
