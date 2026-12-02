@@ -11,7 +11,7 @@ spring:
   # DB·외부 저장소 접속 정보는 프로필별 파일에 둔다: application-prod.yaml(운영), application-local.yaml(로컬)
   jpa:
     hibernate:
-      # 업무 테이블은 db/trip-schema-mysql.sql로 만든다. 운영은 배포 전에 직접 실행한다.
+      # 업무 테이블은 db/trip-schema-postgresql.sql로 만든다. 운영은 배포 전에 직접 실행한다.
       ddl-auto: none
     properties:
       hibernate:

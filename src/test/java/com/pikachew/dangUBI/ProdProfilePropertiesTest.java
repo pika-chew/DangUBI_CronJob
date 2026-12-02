@@ -26,7 +26,7 @@ class ProdProfilePropertiesTest {
 	void 환경_변수를_DB와_외부_저장소_설정으로_읽는다() throws IOException {
 		Binder binder = Binder.get(prodEnvironment(fullEnv()));
 
-		assertThat(binder.bind("spring.datasource.url", String.class).get()).isEqualTo("jdbc:mysql://db:3306/ubi");
+		assertThat(binder.bind("spring.datasource.url", String.class).get()).isEqualTo("jdbc:postgresql://db:5432/ubi");
 		assertThat(binder.bind("spring.datasource.username", String.class).get()).isEqualTo("ubi-user");
 		assertThat(binder.bind("spring.datasource.password", String.class).get()).isEqualTo("ubi-pass");
 		assertThat(binder.bind("ubi.s3", S3Properties.class).get())
@@ -75,7 +75,7 @@ class ProdProfilePropertiesTest {
 
 	private static Map<String, Object> fullEnv() {
 		Map<String, Object> env = new HashMap<>();
-		env.put("SPRING_DATASOURCE_URL", "jdbc:mysql://db:3306/ubi");
+		env.put("SPRING_DATASOURCE_URL", "jdbc:postgresql://db:5432/ubi");
 		env.put("SPRING_DATASOURCE_USERNAME", "ubi-user");
 		env.put("SPRING_DATASOURCE_PASSWORD", "ubi-pass");
 		env.put("S3_SOURCE_BUCKET", "ubi-source");
