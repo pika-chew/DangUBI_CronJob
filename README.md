@@ -1,12 +1,12 @@
 # DangUBI CronJob
 
-UBI 배치 애플리케이션 (Spring Boot 4.1 / Spring Batch 6 / Java 17 / MySQL).
+UBI 배치 애플리케이션 (Spring Boot 4.1 / Spring Batch 6 / Java 17 / PostgreSQL).
 이미지 하나에 모든 Job을 넣고, 실행할 Job은 `--spring.batch.job.name` 인자로 고른다.
 
 ## 로컬 실행
 
 ```sh
-docker compose up -d          # 로컬 MySQL (localhost:3306, db/user/password: ubi)
+docker compose up -d --wait   # 로컬 PostgreSQL 17 (localhost:5432, db/user/password: ubi)
 ./gradlew bootJar
 
 java -jar build/libs/dangUBI-0.0.1-SNAPSHOT.jar \
@@ -17,8 +17,8 @@ java -jar build/libs/dangUBI-0.0.1-SNAPSHOT.jar \
 
 - `local` 프로필은 테이블을 자동으로 만든다.
   - Spring Batch 메타 테이블(`BATCH_*`): `spring.batch.jdbc.initialize-schema=always`
-  - 업무 테이블(`trip`, `trip_microtrip`, `outbox`): `src/main/resources/db/trip-schema-mysql.sql`
-- 운영은 둘 다 자동으로 만들지 않는다. 배포 전에 `spring-batch-core` jar 안의 `org/springframework/batch/core/schema-mysql.sql`과 `db/trip-schema-mysql.sql`을 실행해 둔다.
+  - 업무 테이블(`trip`, `trip_microtrip`, `outbox`): `src/main/resources/db/trip-schema-postgresql.sql`
+- 운영은 둘 다 자동으로 만들지 않는다. 배포 전에 `spring-batch-core` jar 안의 `org/springframework/batch/core/schema-postgresql.sql`과 `db/trip-schema-postgresql.sql`을 앱 계정으로 실행해 둔다. 테이블 주인이 앱 계정이어야 배치가 읽고 쓸 수 있다.
 - 날짜 단위 Job(dailyJob, reconcileJob, ingestJob)은 날짜를 설정값 `--ubi.batch.{daily|reconcile|ingest}.target-date=yyyy-MM-dd`로 받는다. 비우면 어제(KST)다. Job 파라미터(`targetDate`, `run`)는 Job이 붙이며, 명령줄 `key=value` 파라미터는 Spring Batch가 버린다.
 - 같은 날짜를 다시 띄우면 실패한 실행은 이어서, 완료된 실행은 `run`을 올려 처음부터 다시 처리한다. 다시 처리해도 결과는 중복되지 않는다.
 - 날짜는 모두 KST 기준이다(경로 날짜, `targetDate`). DB 시각 컬럼은 UTC로 저장한다.
@@ -31,7 +31,7 @@ java -jar build/libs/dangUBI-0.0.1-SNAPSHOT.jar \
 | --- | --- | --- |
 | `dailyJob` | `--ubi.batch.daily.target-date` (선택) | 운영에서 매일 KST 03:00에 도는 하루 파이프라인. reconcile → 복사 대기 → ingest → score. 실패한 날짜는 다시 띄우면 실패한 Step부터 이어서, 완료된 날짜는 처음부터 다시 처리한다. |
 | `reconcileJob` | `--ubi.batch.reconcile.target-date` (선택) | S3 원본 목록과 Swift 목록을 키로 비교해 Swift에 없는 객체를 SQS로 재큐잉한다. 직접 복사하지 않는다 |
-| `ingestJob` | `--ubi.batch.ingest.target-date` (선택) | Swift에 저장된 그날 수집 파일(gz JSONL)을 읽어 trip·microtrip을 MySQL에 적재한다. 실패한 날짜는 다시 띄우면 멈춘 파일 다음부터 이어서, 완료된 날짜는 처음부터 다시 적재한다. 다시 적재해도 중복으로 쌓이지 않는다 |
+| `ingestJob` | `--ubi.batch.ingest.target-date` (선택) | Swift에 저장된 그날 수집 파일(gz JSONL)을 읽어 trip·microtrip을 PostgreSQL에 적재한다. 실패한 날짜는 다시 띄우면 멈춘 파일 다음부터 이어서, 완료된 날짜는 처음부터 다시 적재한다. 다시 적재해도 중복으로 쌓이지 않는다 |
 
 저장 경로, 파일 형식, 적재 규칙은 [docs/ingest-spec.md](docs/ingest-spec.md)에 있다.
 
@@ -47,6 +47,6 @@ S3·Swift·SQS 구현체(`infra/`)는 아직 껍데기라 실제로 실행하면
 
 | 이름 | 설명 |
 | --- | --- |
-| `SPRING_DATASOURCE_URL` | 예: `jdbc:mysql://<host>:3306/ubi` |
+| `SPRING_DATASOURCE_URL` | 예: `jdbc:postgresql://<host>:5432/ubi` |
 | `SPRING_DATASOURCE_USERNAME` | Vault → Secret |
 | `SPRING_DATASOURCE_PASSWORD` | Vault → Secret |

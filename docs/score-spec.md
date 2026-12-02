@@ -248,7 +248,7 @@ scoreJob은 실행할 때마다, 새로 지표를 만든 차량마다 리포트�
 
 ## 10. 테이블
 
-컬럼 상세는 엔티티(`domain/score/entity`)와 `src/main/resources/db/trip-schema-mysql.sql`을 기준으로 한다.
+컬럼 상세는 엔티티(`domain/score/entity`)와 `src/main/resources/db/trip-schema-postgresql.sql`을 기준으로 한다.
 
 | 표 | 키 | 내용 |
 | --- | --- | --- |
