@@ -41,3 +41,6 @@ out/
 
 #.env
 .env
+
+# 로컬 실행용 더미 수집 파일 (커밋하지 않는다)
+/local-storage/

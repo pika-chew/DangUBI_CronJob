@@ -7,19 +7,19 @@
 #   3. scoreJob을 test 기준(구간 50km, 반영 범위 600km), 대기 시간 0초로 실행한다
 #   4. scripts/score-report.sql로 리포트·구간·outbox를 조회한다. 1번의 예상 점수와 비교한다
 #
-# 미리 MySQL을 띄워둔다: docker compose up -d
-# 이전 데이터가 섞이지 않게 처음부터 다시 하려면: docker compose down -v && docker compose up -d
+# 미리 PostgreSQL을 띄워둔다: docker compose up -d --wait
+# 이전 데이터가 섞이지 않게 처음부터 다시 하려면: docker compose down -v && docker compose up -d --wait
 #
 # 환경 변수
 #   UBI_LOCAL_STORAGE_ROOT  로컬 저장소 루트 (기본: 레포 옆 ../local-storage)
-#   SPRING_DATASOURCE_URL   MySQL 주소를 바꿀 때 (예: jdbc:mysql://localhost:3307/ubi)
-#   MYSQL_CMD               결과 조회에 쓸 mysql 명령 (기본: compose의 mysql 컨테이너)
+#   SPRING_DATASOURCE_URL   PostgreSQL 주소를 바꿀 때 (예: jdbc:postgresql://localhost:5433/ubi)
+#   PSQL_CMD                결과 조회에 쓸 psql 명령 (기본: compose의 postgres 컨테이너)
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 export UBI_LOCAL_STORAGE_ROOT="${UBI_LOCAL_STORAGE_ROOT:-$REPO_ROOT/../local-storage}"
-MYSQL_CMD="${MYSQL_CMD:-docker compose exec -T mysql mysql -t -uubi -pubi ubi}"
+PSQL_CMD="${PSQL_CMD:-docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ubi -d ubi}"
 
 echo "== 1. 더미 수집 파일 생성"
 python3 scripts/make-score-sample.py --root "$UBI_LOCAL_STORAGE_ROOT"
@@ -45,4 +45,4 @@ java -jar "$JAR" --spring.profiles.active=local --spring.batch.job.name=scoreJob
 
 echo
 echo "== 5. 결과 (1번의 예상 점수와 비교)"
-$MYSQL_CMD < scripts/score-report.sql 2> >(grep -v "Using a password" >&2)
+$PSQL_CMD < scripts/score-report.sql

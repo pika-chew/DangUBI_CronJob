@@ -63,7 +63,7 @@ class TripScoreMetricRepositoryTest {
 
 	@Test
 	void 적재_직후_같은_시각을_기준으로_조회해도_대기가_끝난_trip으로_잡힌다() {
-		// DB(DATETIME(3))는 밀리초 아래를 반올림한다. 잘라 남기지 않으면 .000600이 .001로 저장돼 기준보다 늦어진다
+		// DB(TIMESTAMP(3))는 밀리초 아래를 반올림한다. 잘라 남기지 않으면 .000600이 .001로 저장돼 기준보다 늦어진다
 		Instant ingestedAt = Instant.parse("2026-11-26T10:00:00.000600Z");
 		Trip trip = Trip.builder().vehicleId("0DS614RB2TT925001").tid(1).build();
 		trip.complete(trip("0DS614RB2TT925001", 1, "2026-11-25T00:00:00Z", "2026-11-25T00:20:00Z", 12_000));

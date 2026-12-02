@@ -1,7 +1,7 @@
-# 테스트 전용 프로필. 외부 DB 없이 H2 메모리 DB(MySQL 호환 모드)로 돈다.
+# 테스트 전용 프로필. 외부 DB 없이 H2 메모리 DB(PostgreSQL 호환 모드)로 돈다.
 spring:
   datasource:
-    url: jdbc:h2:mem:ubi;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:mem:ubi;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     username: sa
     password:
   batch:
@@ -15,7 +15,7 @@ spring:
     init:
       # 운영과 같은 DDL로 업무 테이블을 만든다.
       mode: always
-      schema-locations: classpath:db/trip-schema-mysql.sql
+      schema-locations: classpath:db/trip-schema-postgresql.sql
   jpa:
     hibernate:
       # 엔티티와 DDL이 어긋나면 컨텍스트가 뜨지 않게 한다.
