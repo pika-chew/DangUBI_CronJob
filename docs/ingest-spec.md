@@ -1,15 +1,15 @@
 # UBI 수집 데이터 저장·적재 스펙
 
-S3 → Swift → MySQL로 이어지는 수집 데이터의 저장 경로, 파일 형식, 적재 규칙을 정한다.
+S3 → Swift → PostgreSQL로 이어지는 수집 데이터의 저장 경로, 파일 형식, 적재 규칙을 정한다.
 이 문서가 기준이고, Firehose 설정·수집 워커·배치(reconcileJob, ingestJob)는 이 문서를 따른다.
 
 ## 1. 원칙
 
-- **저장은 날짜로, trip은 MySQL에서 나눈다.** S3·Swift 경로는 날짜(KST)로만 나눈다. 레코드마다 `vehicleId`와 `tid`가 들어 있으므로 trip 분리는 적재할 때 `(vehicleId, tid)`로 한다.
+- **저장은 날짜로, trip은 DB에서 나눈다.** S3·Swift 경로는 날짜(KST)로만 나눈다. 레코드마다 `vehicleId`와 `tid`가 들어 있으므로 trip 분리는 적재할 때 `(vehicleId, tid)`로 한다.
 - **하루의 기준은 KST다.** 경로 날짜, Job 파라미터 `targetDate`, 실행 시각, 야간 시간대, 리포트 날짜 모두 KST(Asia/Seoul)로 맞춘다.
 - **DB 시각은 UTC로 저장한다.** 시점(`Instant`)이라 날짜 기준과 따로 간다. 화면에 보일 때 KST로 바꾼다.
 - **S3 키와 Swift 키는 같다.** 키 변환 규칙을 두지 않는다.
-- **원본은 Swift에 남는다.** MySQL에는 해석한 값만 넣는다. 해석 규칙이 바뀌면 Swift에서 다시 적재한다.
+- **원본은 Swift에 남는다.** DB에는 해석한 값만 넣는다. 해석 규칙이 바뀌면 Swift에서 다시 적재한다.
 
 ## 2. 저장 경로
 
@@ -30,7 +30,7 @@ swift://{container}/firehose/processed/year={yyyy}/month={MM}/day={dd}/hour={HH}
 - 운행 중인 차량마다 파티션이 열려서 Firehose의 동시 파티션 한도에 닿을 수 있었다.
 - 작은 파일이 많이 생겼다.
 
-trip 분리는 MySQL에서 하므로 경로로 나눌 이득이 없다.
+trip 분리는 DB에서 하므로 경로로 나눌 이득이 없다.
 
 ## 3. Firehose 설정
 
@@ -106,7 +106,7 @@ trip 분리는 MySQL에서 하므로 경로로 나눌 이득이 없다.
 
 ## 7. 테이블
 
-컬럼 상세는 엔티티(`domain/trip/entity`)와 `src/main/resources/db/trip-schema-mysql.sql`을 기준으로 한다. 시각은 UTC `DATETIME(3)`이다.
+컬럼 상세는 엔티티(`domain/trip/entity`)와 `src/main/resources/db/trip-schema-postgresql.sql`을 기준으로 한다. 시각은 UTC `TIMESTAMP(3)`이다.
 
 | 표 | 키 | 내용 |
 | --- | --- | --- |
@@ -136,8 +136,8 @@ ingestJob Writer가 trip을 저장하는 chunk 트랜잭션 안에서 함께 기
 | 순서 | Step | 내용 |
 | --- | --- | --- |
 | 1 | `reconcileStep` | S3와 Swift의 D일 목록을 비교해 Swift에 없는 파일을 재큐잉한다 |
-| 2 | `dailyRequeueWaitStep` | S3와 Swift를 다시 비교해, Swift에 없는 파일이 없어질 때까지 기다린다. `requeue-wait-timeout`(30분)이 지나면 있는 파일로 진행한다. 기다릴 키를 Job 실행 기록(MySQL TEXT, 64KB)에 넘기지 않아 누락이 많아도 멈추지 않는다 |
-| 3 | `ingestFileStep` | D일 Swift 파일을 MySQL에 적재한다 |
+| 2 | `dailyRequeueWaitStep` | S3와 Swift를 다시 비교해, Swift에 없는 파일이 없어질 때까지 기다린다. `requeue-wait-timeout`(30분)이 지나면 있는 파일로 진행한다. 기다릴 키를 Job 실행 기록에 넘기지 않고 목록을 직접 비교해, 누락이 많은 날에도 메타 테이블에 큰 값을 쓰지 않는다 |
+| 3 | `ingestFileStep` | D일 Swift 파일을 PostgreSQL에 적재한다 |
 | 4 | `scoreMetricStep` → `scoreReportStep` | 적재 후 24시간이 지난 trip의 점수 지표와 차량 리포트·outbox 이벤트를 남긴다 (score-spec.md 8장) |
 
 - 실행 단위(JobInstance)는 `targetDate`와 `run`(같은 날짜의 몇 번째 실행인지)으로 정한다. `run`은 Job이 붙이고, 그 날짜의 마지막 실행 상태로 정한다.

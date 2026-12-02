@@ -135,7 +135,7 @@ pipeline {
                     post { failure { recordFailedStage() } }
                 }
 
-                // 테스트는 H2 메모리 DB(test 프로필)로 돌아서 외부 MySQL이 필요 없다
+                // 테스트는 H2 메모리 DB(test 프로필)로 돌아서 외부 PostgreSQL이 필요 없다
                 stage('Test') {
                     steps {
                         withGradle {

@@ -7,12 +7,11 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD}
   batch:
     jdbc:
-      # 메타 테이블(BATCH_*)은 미리 만든다: spring-batch-core jar의 org/springframework/batch/core/schema-mysql.sql
-      # 그다음 db/batch-meta-pk-mysql.sql로 기본 키를 추가한다.
+      # 메타 테이블(BATCH_*)은 미리 만든다: spring-batch-core jar의 org/springframework/batch/core/schema-postgresql.sql
       initialize-schema: never
   sql:
     init:
-      # 업무 테이블은 배포 전에 db/trip-schema-mysql.sql로 직접 만든다.
+      # 업무 테이블은 배포 전에 db/trip-schema-postgresql.sql로 직접 만든다.
       mode: never
 
 # 빈 기본값(':')을 둔다. 해석 못 한 ${...}는 문자열로 남아 Config의 빈 값 검사를 통과하기 때문이다.

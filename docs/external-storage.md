@@ -17,7 +17,7 @@ S3와 Swift는 같은 키를 쓰고(ingest-spec.md 2장), 목록 조회와 내�
 | 환경 변수 | 설정 키 | 설명 |
 | --- | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | | `prod` |
-| `SPRING_DATASOURCE_URL` | `spring.datasource.url` | 예: `jdbc:mysql://<host>:3306/ubi` |
+| `SPRING_DATASOURCE_URL` | `spring.datasource.url` | 예: `jdbc:postgresql://<host>:5432/ubi` |
 | `SPRING_DATASOURCE_USERNAME` | `spring.datasource.username` | |
 | `SPRING_DATASOURCE_PASSWORD` | `spring.datasource.password` | |
 | `S3_SOURCE_BUCKET` | `ubi.s3.bucket` | Firehose가 쓰는 원본 버킷 |

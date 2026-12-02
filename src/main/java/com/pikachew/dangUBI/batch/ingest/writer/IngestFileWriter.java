@@ -38,7 +38,7 @@ import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * ingestJob의 Writer: 파일 여러 개(chunk)의 trip·microtrip을 MySQL에 적재한다 (docs/ingest-spec.md 6장 "trip 정제").
+ * ingestJob의 Writer: 파일 여러 개(chunk)의 trip·microtrip을 PostgreSQL에 적재한다 (docs/ingest-spec.md 6장 "trip 정제").
  * Repository를 직접 쓰고, chunk 트랜잭션 안에서 실행된다.
  *
  * 1. microtrip: 같은 chunk 안의 중복과 이미 저장된 idempotencyKey를 걸러 새 것만 남긴다.

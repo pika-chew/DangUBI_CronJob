@@ -144,8 +144,8 @@ Job·Step은 흐름만 조합하고, 규칙 자체는 `domain`에 둔다. Job은
 | Reader, Writer, Adaptor, DomainService | DB 통합 | `@SpringBootTest` 또는 `@DataJpaTest` + H2 |
 | Job·Step | Job 통합 | `@SpringBatchTest` + `@SpringBootTest`, `JobOperatorTestUtils`로 Job·Step 실행. 끝나면 `JobRepositoryTestUtils.removeJobExecutions()` |
 
-- 데이터베이스는 외부 MySQL 대신 H2 메모리 DB(MySQL 호환 모드)를 쓴다. 설정은 `src/test/resources/application-test.yaml`에 있고, 스프링 테스트에는 `@ActiveProfiles("test")`를 붙인다.
-- H2가 지원하지 않는 MySQL 전용 기능(`GET_LOCK` 등)은 인터페이스 뒤로 숨기고 테스트에서 대체 구현을 쓴다.
+- 데이터베이스는 외부 PostgreSQL 대신 H2 메모리 DB(PostgreSQL 호환 모드)를 쓴다. 설정은 `src/test/resources/application-test.yaml`에 있고, 스프링 테스트에는 `@ActiveProfiles("test")`를 붙인다.
+- H2가 지원하지 않는 PostgreSQL 전용 기능(`pg_advisory_lock` 등)은 인터페이스 뒤로 숨기고 테스트에서 대체 구현을 쓴다.
 - `src/test/java` 아래에 대상 클래스와 같은 패키지 경로로 두고, 이름은 `{대상클래스}Test`로 한다. Job 통합 테스트는 `batch/{job}` 바로 아래에 `{Job}JobTest`로 둔다.
 - 테스트 메서드 이름은 한글로 동작을 설명한다. 예: `같은_targetDate로_이미_완료됐으면_다시_실행되지_않는다`
 

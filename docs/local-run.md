@@ -26,7 +26,7 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
 
 레포 루트에서 실행한다.
 
-1. MySQL을 띄운다.
+1. PostgreSQL을 띄운다.
 
    ```bash
    docker compose up -d
@@ -87,7 +87,7 @@ scripts/make-local-sample.sh
 차량 3대(안전·보통·난폭)의 3일치 더미 수집 파일로 ingestJob → scoreJob을 돌리고 점수를 확인한다.
 
 ```bash
-docker compose down -v && docker compose up -d   # 깨끗한 DB로 시작 (이전 스키마·데이터가 섞이지 않게)
+docker compose down -v && docker compose up -d --wait   # 깨끗한 DB로 시작 (이전 스키마·데이터가 섞이지 않게)
 scripts/run-score-demo.sh
 ```
 
@@ -108,33 +108,33 @@ scripts/run-score-demo.sh
 
 - 다른 데이터를 만들려면 `python3 scripts/make-score-sample.py --seed 11 --days 5`처럼 직접 실행한 뒤 날짜마다 ingestJob과 scoreJob을 돌린다.
 - 스크립트를 다시 돌리면 같은 레코드는 걸러지고, scoreJob은 새로 종료된 trip이 없어 리포트를 만들지 않는다. 처음부터 보려면 DB를 비운다.
-### 3306을 다른 MySQL이 쓰고 있을 때
+### 5432를 다른 PostgreSQL이 쓰고 있을 때
 
-compose의 MySQL이 뜨지 않으므로 3307에 컨테이너를 따로 띄우고, 접속 주소와 조회 명령을 함께 바꾼다.
+compose의 PostgreSQL이 뜨지 않으므로 5433에 컨테이너를 따로 띄우고, 접속 주소와 조회 명령을 함께 바꾼다.
 
 ```bash
-# 1. 3307에 MySQL 컨테이너 띄우기 (처음 한 번)
-docker run -d --name ubi-mysql \
-  -e MYSQL_DATABASE=ubi -e MYSQL_USER=ubi -e MYSQL_PASSWORD=ubi -e MYSQL_ROOT_PASSWORD=root \
-  -e TZ=Asia/Seoul -p 3307:3306 mysql:8.4
+# 1. 5433에 PostgreSQL 컨테이너 띄우기 (처음 한 번)
+docker run -d --name ubi-postgres \
+  -e POSTGRES_DB=ubi -e POSTGRES_USER=ubi -e POSTGRES_PASSWORD=ubi \
+  -e TZ=Asia/Seoul -p 5433:5432 postgres:17
 
 # 2. 뜰 때까지 기다리기
-until docker exec ubi-mysql mysqladmin ping -uubi -pubi --silent; do sleep 2; done
+until docker exec ubi-postgres pg_isready -q -U ubi -d ubi; do sleep 2; done
 
 # 3. 시연 실행
-SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/ubi \
-MYSQL_CMD="docker exec -i ubi-mysql mysql -t -uubi -pubi ubi" \
+SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5433/ubi \
+PSQL_CMD="docker exec -i ubi-postgres psql -v ON_ERROR_STOP=1 -U ubi -d ubi" \
 scripts/run-score-demo.sh
 ```
 
-처음부터 다시 하려면 `docker rm -f ubi-mysql` 후 1번부터 한다.
+처음부터 다시 하려면 `docker rm -f ubi-postgres` 후 1번부터 한다.
 
-## 3306 포트를 이미 쓰고 있을 때
+## 5432 포트를 이미 쓰고 있을 때
 
-다른 MySQL이 3306을 쓰고 있으면 compose의 MySQL이 뜨지 않는다. 다른 포트로 띄우고 접속 주소만 환경 변수로 바꾼다.
+다른 PostgreSQL이 5432를 쓰고 있으면 compose의 PostgreSQL이 뜨지 않는다. 다른 포트로 띄우고 접속 주소만 환경 변수로 바꾼다.
 
 ```bash
-docker run -d --name ubi-mysql -e MYSQL_DATABASE=ubi -e MYSQL_USER=ubi -e MYSQL_PASSWORD=ubi \
-  -e MYSQL_ROOT_PASSWORD=root -p 3307:3306 mysql:8.4
-SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/ubi ./gradlew bootRun --args='...'
+docker run -d --name ubi-postgres -e POSTGRES_DB=ubi -e POSTGRES_USER=ubi -e POSTGRES_PASSWORD=ubi \
+  -p 5433:5432 postgres:17
+SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5433/ubi ./gradlew bootRun --args='...'
 ```
