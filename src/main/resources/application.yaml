@@ -15,7 +15,7 @@ spring:
       ddl-auto: none
     properties:
       hibernate:
-        # 시각은 UTC로 저장한다. Instant는 타임존 없는 DATETIME 컬럼에 UTC 값으로 들어간다.
+        # 시각은 UTC로 저장한다. Instant는 타임존 없는 TIMESTAMP 컬럼에 UTC 값으로 들어간다.
         jdbc:
           time_zone: UTC
         type:

@@ -28,7 +28,7 @@ public interface TripScoreMetricRepository extends JpaRepository<TripScoreMetric
 
 	/**
 	 * 아직 지표를 리포트에 담지 않은 차량(VIN)을 afterVehicleId 다음부터 VIN 순서로.
-	 * 비교와 정렬은 DB가 한다(vehicle_id는 utf8mb4_bin이라 대소문자를 구분한다).
+	 * 비교와 정렬은 DB가 한다(PostgreSQL 기본 정렬 규칙에서도 대소문자가 다른 VIN은 다른 값이다).
 	 */
 	@Query("""
 			select distinct m.vehicleId from TripScoreMetric m

@@ -18,7 +18,7 @@ import com.pikachew.dangUBI.infra.swift.SwiftClient;
 
 /**
  * 통합 테스트: local 프로필이면 Swift 대신 로컬 구현체가 주입되는지 확인한다.
- * DB는 test 프로필(H2)이 local 프로필(MySQL) 설정을 덮어쓴다.
+ * DB는 test 프로필(H2)이 local 프로필(PostgreSQL) 설정을 덮어쓴다.
  */
 @SpringBootTest(properties = "ubi.local-storage.root=build/local-storage-test")
 @ActiveProfiles({"local", "test"})
