@@ -1,12 +1,16 @@
-# 로컬 개발용 MySQL. 실행: docker compose up -d
+# 로컬 개발용 PostgreSQL. 실행: docker compose up -d --wait
 services:
-  mysql:
-    image: mysql:8.4
+  postgres:
+    image: postgres:17
     environment:
-      MYSQL_DATABASE: ubi
-      MYSQL_USER: ubi
-      MYSQL_PASSWORD: ubi
-      MYSQL_ROOT_PASSWORD: root
+      POSTGRES_DB: ubi
+      POSTGRES_USER: ubi
+      POSTGRES_PASSWORD: ubi
       TZ: Asia/Seoul
     ports:
-      - "3306:3306"
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ubi", "-d", "ubi"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
