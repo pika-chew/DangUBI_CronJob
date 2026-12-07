@@ -19,14 +19,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.pikachew.dangUBI.domain.trip.entity.Trip;
 import com.pikachew.dangUBI.domain.trip.entity.TripMicrotrip;
+import com.pikachew.dangUBI.domain.trip.model.MicrotripSnapshot;
+import com.pikachew.dangUBI.domain.trip.model.TripSnapshotFixtures;
 
 import jakarta.persistence.EntityManager;
 
-/** DB 통합 테스트: H2에 운영과 같은 DDL로 테이블을 만들고 JDBC batch insert 결과를 JPA로 다시 읽는다 */
+/** DB 통합 테스트: H2에 운영과 같은 DDL로 테이블을 만들고 JDBC 조회·batch insert 결과를 확인한다 */
 @SpringBootTest
 @ActiveProfiles("test")
 @Transactional
-class TripMicrotripBulkRepositoryImplTest {
+class TripMicrotripJdbcRepositoryImplTest {
 
 	@Autowired
 	private TripRepository tripRepository;
@@ -68,12 +70,31 @@ class TripMicrotripBulkRepositoryImplTest {
 	}
 
 	@Test
-	void 이미_있는_idempotencyKey를_넣으면_유니크_제약_위반으로_실패한다() {
+	void 같은_수집_시각과_idempotencyKey를_다시_넣으면_유니크_제약_위반으로_실패한다() {
 		microtripRepository.insertAll(List.of(microtrip("m1", "2026-11-10T10:00:00Z", null, 10, null)));
 
 		assertThatThrownBy(() -> microtripRepository.insertAll(
-				List.of(microtrip("m1", "2026-11-10T11:00:00Z", null, 99, null))))
+				List.of(microtrip("m1", "2026-11-10T10:00:00Z", null, 99, null))))
 				.isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@Test
+	void 저장된_microtrip의_idempotencyKey만_돌려준다() {
+		microtripRepository.insertAll(List.of(
+				microtrip("m1", "2026-11-10T10:00:00.123Z", null, 10, null),
+				microtrip("m2", "2026-11-10T10:00:02Z", null, 20, null)));
+
+		List<String> saved = microtripRepository.findSavedIdempotencyKeys(List.of(
+				snapshot("m1", "2026-11-10T10:00:00.123Z"),
+				snapshot("m3", "2026-11-10T10:00:04Z"),
+				snapshot("m2", "2026-11-10T10:00:02Z")));
+
+		assertThat(saved).containsExactlyInAnyOrder("m1", "m2");
+	}
+
+	@Test
+	void 저장된_키_조회에_빈_목록을_주면_빈_목록을_돌려준다() {
+		assertThat(microtripRepository.findSavedIdempotencyKeys(List.of())).isEmpty();
 	}
 
 	@Test
@@ -93,6 +114,10 @@ class TripMicrotripBulkRepositoryImplTest {
 		microtripRepository.insertAll(List.of());
 
 		assertThat(microtripRepository.count()).isZero();
+	}
+
+	private static MicrotripSnapshot snapshot(String key, String collectedAt) {
+		return TripSnapshotFixtures.microtrip("vehicle-001", 354, key, collectedAt);
 	}
 
 	private TripMicrotrip microtrip(String key, String collectedAt, String receivedAt, Integer speed, Short eventMask) {

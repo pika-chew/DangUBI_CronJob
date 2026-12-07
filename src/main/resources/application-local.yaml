@@ -6,7 +6,7 @@ spring:
     password: ubi
     hikari:
       data-source-properties:
-        # microtrip JDBC batch insert를 multi-row insert 한 문장으로 보낸다 (TripMicrotripBulkRepositoryImpl)
+        # microtrip JDBC batch insert를 multi-row insert 한 문장으로 보낸다 (TripMicrotripJdbcRepositoryImpl)
         reWriteBatchedInserts: true
   batch:
     jdbc:

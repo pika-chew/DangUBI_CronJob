@@ -5,6 +5,7 @@ import static com.pikachew.dangUBI.common.consts.IngestStaticValues.INGEST_IDEMP
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -41,7 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
  * ingestJob의 Writer: 파일 여러 개(chunk)의 trip·microtrip을 PostgreSQL에 적재한다 (docs/ingest-spec.md 6장 "trip 정제").
  * Repository를 직접 쓰고, chunk 트랜잭션 안에서 실행된다.
  *
- * 1. microtrip: 같은 chunk 안의 중복과 이미 저장된 idempotencyKey를 걸러 새 것만 남긴다.
+ * 1. microtrip: 같은 chunk 안의 중복과 이미 저장된 것을 걸러 새 것만 남기고, 유니크 키(collected_at, idempotency_key) 순으로 정렬한다.
  * 2. trip: 필요한 (vehicleId, tid)를 조회하고, 없는 trip을 만든다.
  * 3. 새 microtrip을 JDBC batch insert로 저장하고 trip의 수집 범위를 넓힌다.
  * 4. ty=3으로 trip을 종료한다.
@@ -83,7 +84,7 @@ public class IngestFileWriter implements ItemWriter<ParsedTelemetryFile> {
 			skippedLines += file.skippedLineCount();
 		}
 
-		List<MicrotripSnapshot> newMicrotrips = excludeSaved(distinctByKey(microtripSnapshots));
+		List<MicrotripSnapshot> newMicrotrips = excludeSaved(sortByCollectedAt(distinctByKey(microtripSnapshots)));
 
 		Set<TripKey> tripKeys = new LinkedHashSet<>();
 		newMicrotrips.forEach(snapshot -> tripKeys.add(new TripKey(snapshot.vehicleId(), snapshot.tid())));
@@ -117,19 +118,30 @@ public class IngestFileWriter implements ItemWriter<ParsedTelemetryFile> {
 		return new ArrayList<>(unique.values());
 	}
 
-	/** 이미 저장된 idempotencyKey를 뺀다 */
+	/**
+	 * 유니크 키 (collected_at, idempotency_key) 순서로 정렬한다.
+	 * 저장된 키 조회와 insert가 인덱스의 가까운 페이지를 이어서 건드리게 된다.
+	 */
+	private static List<MicrotripSnapshot> sortByCollectedAt(List<MicrotripSnapshot> snapshots) {
+		return snapshots.stream()
+				.sorted(Comparator.comparing(MicrotripSnapshot::collectedAt).thenComparing(MicrotripSnapshot::idempotencyKey))
+				.toList();
+	}
+
+	/** 이미 저장된 microtrip을 뺀다 */
 	private List<MicrotripSnapshot> excludeSaved(List<MicrotripSnapshot> snapshots) {
-		Set<String> savedKeys = querySavedKeys(snapshots.stream().map(MicrotripSnapshot::idempotencyKey).toList());
+		Set<String> savedKeys = querySavedKeys(snapshots);
 		return snapshots.stream()
 				.filter(snapshot -> !savedKeys.contains(snapshot.idempotencyKey()))
 				.toList();
 	}
 
-	private Set<String> querySavedKeys(List<String> keys) {
+	private Set<String> querySavedKeys(List<MicrotripSnapshot> snapshots) {
 		Set<String> saved = new HashSet<>();
-		for (int from = 0; from < keys.size(); from += INGEST_IDEMPOTENCY_KEY_QUERY_BATCH_SIZE) {
-			List<String> batch = keys.subList(from, Math.min(from + INGEST_IDEMPOTENCY_KEY_QUERY_BATCH_SIZE, keys.size()));
-			saved.addAll(microtripRepository.findExistingIdempotencyKeys(batch));
+		for (int from = 0; from < snapshots.size(); from += INGEST_IDEMPOTENCY_KEY_QUERY_BATCH_SIZE) {
+			List<MicrotripSnapshot> batch =
+					snapshots.subList(from, Math.min(from + INGEST_IDEMPOTENCY_KEY_QUERY_BATCH_SIZE, snapshots.size()));
+			saved.addAll(microtripRepository.findSavedIdempotencyKeys(batch));
 		}
 		return saved;
 	}
