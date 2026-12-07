@@ -111,7 +111,7 @@ trip 분리는 DB에서 하므로 경로로 나눌 이득이 없다.
 | 표 | 키 | 내용 |
 | --- | --- | --- |
 | `trip` | `(vehicle_id, tid)` 유니크 | 상태, ty=3 요약값(시작·종료 시각, 주행거리, 최고·평균 속도, 주행 시간), microtrip 수집 시각 범위, 마지막 적재 시각 |
-| `trip_microtrip` | `idempotency_key` 유니크 | microtrip 한 건의 수집 시각(`clt`), 속도(`sp`), 이벤트 비트(`em`). 인덱스 `(trip_id, collected_at)` |
+| `trip_microtrip` | `(collected_at, idempotency_key)` 유니크. 키가 clt를 포함한 해시라 키 단독 유니크와 같고, 수집 시각으로 시작해 적재가 인덱스의 그날 구간만 건드린다 | microtrip 한 건의 수집 시각(`clt`), 속도(`sp`), 이벤트 비트(`em`). 인덱스 `(trip_id, collected_at)` |
 | `outbox` | `(aggregate_type, aggregate_id, event_type)` 유니크 | 적재와 같은 트랜잭션에서 남기는 발행 대기 이벤트. 인덱스 `(status, id)` |
 
 ### outbox 이벤트
