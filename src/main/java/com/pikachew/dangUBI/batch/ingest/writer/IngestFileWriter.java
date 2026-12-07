@@ -43,7 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * 1. microtrip: 같은 chunk 안의 중복과 이미 저장된 idempotencyKey를 걸러 새 것만 남긴다.
  * 2. trip: 필요한 (vehicleId, tid)를 조회하고, 없는 trip을 만든다.
- * 3. 새 microtrip을 저장하고 trip의 수집 범위를 넓힌다.
+ * 3. 새 microtrip을 JDBC batch insert로 저장하고 trip의 수집 범위를 넓힌다.
  * 4. ty=3으로 trip을 종료한다.
  * 5. 새 데이터를 받은 trip에 적재 시각(lastIngestedAt)을 남긴다. scoreJob은 이 시각부터 settle-delay를 기다린다.
  * 6. 새로 만든 trip은 TRIP_STARTED, IN_PROGRESS에서 종료된 trip은 TRIP_COMPLETED를 outbox에 남긴다.
@@ -51,17 +51,16 @@ import tools.jackson.databind.json.JsonMapper;
  * 두 메시지가 trip의 서로 다른 컬럼만 고치므로 순서와 상관없이, 다시 넣어도 결과가 같다.
  *
  * TODO: 두 실행이 같은 trip을 동시에 처음 만들면 유니크 충돌로 chunk가 실패한다. 지금은 CronJob 동시 실행 금지로 막는다.
- * TODO: microtrip이 많아 IDENTITY 단건 insert가 느리면 JDBC batch insert로 바꾼다.
  *
  * ============================================================================================
  * [MEMORY RISK] chunk 하나의 데이터와 엔티티가 커밋 전까지 전부 메모리에 남는다 — 장애 테스트 필수 확인 지점
  * ============================================================================================
  * - write()에 들어오는 chunk = 파일 chunk-size개의 Snapshot 전부 (TelemetryJsonlParser 참고).
- * - 여기서 저장·조회한 Trip·TripMicrotrip 엔티티는 chunk 커밋 전까지 Hibernate 영속성 컨텍스트에 계속 남는다.
- *   microtrip이 수십만 건이면 Snapshot + 엔티티가 동시에 메모리에 있다.
+ * - 여기서 저장·조회한 Trip 엔티티는 chunk 커밋 전까지 Hibernate 영속성 컨텍스트에 계속 남는다.
+ *   microtrip은 JDBC로 넣어 영속성 컨텍스트에 남지 않지만, write() 동안은 Snapshot과 저장용 엔티티가 함께 메모리에 있다.
  * - queryTrips는 "차량 수 × tid 수" 범위로 넓게 가져온 뒤 거른다. chunk-size를 키우면 조회량과 메모리가 함께 커진다.
  * - 장애 테스트: 큰 chunk에서 힙 사용량, GC 시간, 커밋 시간(flush)을 확인한다.
- * - 대응: chunk-size 축소, 일정 건수마다 flush·clear, JDBC batch insert.
+ * - 대응: chunk-size 축소, 일정 건수마다 flush·clear.
  */
 @Slf4j
 @Component
@@ -161,11 +160,10 @@ public class IngestFileWriter implements ItemWriter<ParsedTelemetryFile> {
 	}
 
 	private void saveMicrotrips(List<MicrotripSnapshot> snapshots, Map<TripKey, Trip> trips) {
-		// [MEMORY RISK] 저장한 엔티티는 chunk 커밋 전까지 영속성 컨텍스트에 남는다
 		List<TripMicrotrip> microtrips = snapshots.stream()
 				.map(snapshot -> toMicrotrip(trips.get(new TripKey(snapshot.vehicleId(), snapshot.tid())), snapshot))
 				.toList();
-		microtripRepository.saveAll(microtrips);
+		microtripRepository.insertAll(microtrips);
 	}
 
 	private static void recordCollectedAt(List<MicrotripSnapshot> snapshots, Map<TripKey, Trip> trips) {

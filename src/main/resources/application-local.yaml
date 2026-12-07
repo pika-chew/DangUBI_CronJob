@@ -4,6 +4,10 @@ spring:
     url: jdbc:postgresql://localhost:5432/ubi
     username: ubi
     password: ubi
+    hikari:
+      data-source-properties:
+        # microtrip JDBC batch insert를 multi-row insert 한 문장으로 보낸다 (TripMicrotripBulkRepositoryImpl)
+        reWriteBatchedInserts: true
   batch:
     jdbc:
       initialize-schema: always
