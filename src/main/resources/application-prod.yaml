@@ -5,6 +5,10 @@ spring:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      data-source-properties:
+        # microtrip JDBC batch insert를 multi-row insert 한 문장으로 보낸다 (TripMicrotripJdbcRepositoryImpl)
+        reWriteBatchedInserts: true
   batch:
     jdbc:
       # 메타 테이블(BATCH_*)은 미리 만든다: spring-batch-core jar의 org/springframework/batch/core/schema-postgresql.sql
