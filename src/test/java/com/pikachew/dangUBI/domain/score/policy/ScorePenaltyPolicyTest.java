@@ -3,6 +3,7 @@ package com.pikachew.dangUBI.domain.score.policy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -23,7 +24,7 @@ class ScorePenaltyPolicyTest {
 		// 과속 2.5km, 급가속 5회, 급감속 4회(그중 1회는 01–02시), 급회전 1회
 		DrivingEventResult result = new DrivingEventResult(Map.of(
 				10, new DrivingEventCounts(2.5, 5, 3, 1),
-				1, new DrivingEventCounts(0, 0, 1, 0)), 0);
+				1, new DrivingEventCounts(0, 0, 1, 0)), List.of(), 0);
 
 		ScoreTally tally = ScorePenaltyPolicy.tally(result, 125_000, NIGHT_RATES);
 		double penalty = ScorePenaltyPolicy.penalty(tally, DANGUBI).orElseThrow();
@@ -45,7 +46,7 @@ class ScorePenaltyPolicyTest {
 	void 야간_시간대는_감점률을_곱해_더하고_주간은_0이다() {
 		DrivingEventResult result = new DrivingEventResult(Map.of(
 				2, new DrivingEventCounts(1.0, 1, 0, 0),
-				14, new DrivingEventCounts(5.0, 3, 0, 0)), 0);
+				14, new DrivingEventCounts(5.0, 3, 0, 0)), List.of(), 0);
 
 		ScoreTally tally = ScorePenaltyPolicy.tally(result, 50_000, NIGHT_RATES);
 
