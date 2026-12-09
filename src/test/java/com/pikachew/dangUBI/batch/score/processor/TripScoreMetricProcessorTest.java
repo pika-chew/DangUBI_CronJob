@@ -2,6 +2,7 @@ package com.pikachew.dangUBI.batch.score.processor;
 
 import static com.pikachew.dangUBI.domain.trip.model.TripSnapshotFixtures.trip;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -17,6 +18,9 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 import com.pikachew.dangUBI.batch.score.config.ScoreProperties;
+import com.pikachew.dangUBI.batch.score.dto.TripScoreResult;
+import com.pikachew.dangUBI.domain.score.entity.DrivingEvent;
+import com.pikachew.dangUBI.domain.score.entity.DrivingEventType;
 import com.pikachew.dangUBI.domain.score.entity.ScoreTally;
 import com.pikachew.dangUBI.domain.score.entity.TripScoreMetric;
 import com.pikachew.dangUBI.domain.score.model.ScoreWeights;
@@ -26,7 +30,7 @@ import com.pikachew.dangUBI.domain.trip.model.TripSnapshot;
 import com.pikachew.dangUBI.domain.trip.repository.TripMicrotripRepository;
 import com.pikachew.dangUBI.domain.trip.repository.TripRepository;
 
-/** 단위 테스트: trip 하나를 점수 지표로 바꾼다 */
+/** 단위 테스트: trip 하나를 점수 지표와 개별 운전 이벤트로 바꾼다 */
 class TripScoreMetricProcessorTest {
 
 	private static final ScoreProperties PROPERTIES = new ScoreProperties("standard", 100, Duration.ofSeconds(4), Duration.ZERO,
@@ -41,13 +45,16 @@ class TripScoreMetricProcessorTest {
 	void microtrip으로_판정한_이벤트와_dis를_지표로_만든다() {
 		Trip trip = completedTrip(trip("0DS614RB2TT925001", 1, "2026-11-24T16:00:00Z", "2026-11-24T16:20:00Z", 12_000));
 		given(tripRepository.findById(1L)).willReturn(Optional.of(trip));
+		TripMicrotrip brake = mt("2026-11-24T16:10:00Z", 0x10, 60);
+		TripMicrotrip overspeed = mt("2026-11-24T16:10:02Z", 0x80, 90);
 		given(microtripRepository.findByTripOrderByCollectedAt(trip)).willReturn(List.of(
 				// KST 01:10 급감속(야간 40%), KST 01:10:02 과속 90km/h, em 없는 주기 1건
-				mt("2026-11-24T16:10:00Z", 0x10, 60),
-				mt("2026-11-24T16:10:02Z", 0x80, 90),
+				brake,
+				overspeed,
 				mt("2026-11-24T16:10:04Z", null, 90)));
 
-		TripScoreMetric metric = processor.process(1L);
+		TripScoreResult result = processor.process(1L);
+		TripScoreMetric metric = result.metric();
 
 		ScoreTally tally = metric.getTally();
 		assertThat(metric.getTrip()).isSameAs(trip);
@@ -58,17 +65,25 @@ class TripScoreMetricProcessorTest {
 		assertThat(tally.getWeightedNightBrake()).isCloseTo(0.40, within(1e-9));
 		assertThat(tally.getOverspeedKm()).isCloseTo(90 * 2 / 3600.0, within(1e-9));
 		assertThat(metric.getUnevaluatedCount()).isEqualTo(1);
+		assertThat(result.events())
+				.extracting(DrivingEvent::getTrip, DrivingEvent::getVehicleId, DrivingEvent::getEventType,
+						DrivingEvent::getFirstMicrotrip, DrivingEvent::getEndedAt)
+				.containsExactly(
+						tuple(trip, "0DS614RB2TT925001", DrivingEventType.BRAKE, brake, brake.getCollectedAt()),
+						tuple(trip, "0DS614RB2TT925001", DrivingEventType.OVERSPEED, overspeed, overspeed.getCollectedAt()));
+		assertThat(result.events().get(1).getOverspeedKm()).isCloseTo(90 * 2 / 3600.0, within(1e-9));
 	}
 
 	@Test
-	void dis가_없으면_거리와_이벤트를_0으로_기록하고_microtrip을_읽지_않는다() {
+	void dis가_없으면_거리와_이벤트를_0으로_기록하고_개별_이벤트도_만들지_않는다() {
 		Trip trip = completedTrip(new TripSnapshot("0DS614RB2TT925001", "k", null, 1,
 				Instant.parse("2026-11-25T00:00:00Z"), Instant.parse("2026-11-25T00:20:00Z"), null, null, null, null));
 		given(tripRepository.findById(1L)).willReturn(Optional.of(trip));
 
-		TripScoreMetric metric = processor.process(1L);
+		TripScoreResult result = processor.process(1L);
 
-		assertThat(metric.getTally()).isEqualTo(ScoreTally.builder().build());
+		assertThat(result.metric().getTally()).isEqualTo(ScoreTally.builder().build());
+		assertThat(result.events()).isEmpty();
 		verify(microtripRepository, never()).findByTripOrderByCollectedAt(trip);
 	}
 
@@ -78,7 +93,7 @@ class TripScoreMetricProcessorTest {
 		trip.recordCollectedAt(Instant.parse("2026-11-25T00:19:58Z"));
 		given(tripRepository.findById(1L)).willReturn(Optional.of(trip));
 
-		assertThat(processor.process(1L).getEndedAt()).isEqualTo(Instant.parse("2026-11-25T00:19:58Z"));
+		assertThat(processor.process(1L).metric().getEndedAt()).isEqualTo(Instant.parse("2026-11-25T00:19:58Z"));
 	}
 
 	@Test

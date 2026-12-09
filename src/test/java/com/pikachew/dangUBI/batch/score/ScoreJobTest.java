@@ -28,7 +28,10 @@ import com.pikachew.dangUBI.domain.outbox.entity.Outbox;
 import com.pikachew.dangUBI.domain.outbox.entity.OutboxAggregateType;
 import com.pikachew.dangUBI.domain.outbox.entity.OutboxEventType;
 import com.pikachew.dangUBI.domain.outbox.repository.OutboxRepository;
+import com.pikachew.dangUBI.domain.score.entity.DrivingEvent;
+import com.pikachew.dangUBI.domain.score.entity.DrivingEventType;
 import com.pikachew.dangUBI.domain.score.entity.VehicleScoreReport;
+import com.pikachew.dangUBI.domain.score.repository.DrivingEventRepository;
 import com.pikachew.dangUBI.domain.score.repository.VehicleScoreReportRepository;
 import com.pikachew.dangUBI.domain.score.repository.ScoreSegmentRepository;
 import com.pikachew.dangUBI.domain.score.repository.TripScoreMetricRepository;
@@ -74,6 +77,9 @@ class ScoreJobTest {
 	private OutboxRepository outboxRepository;
 
 	@Autowired
+	private DrivingEventRepository drivingEventRepository;
+
+	@Autowired
 	@Qualifier(SCORE_JOB_NAME)
 	private Job scoreJob;
 
@@ -89,6 +95,7 @@ class ScoreJobTest {
 	void cleanUp() {
 		jobRepositoryTestUtils.removeJobExecutions();
 		outboxRepository.deleteAllInBatch();
+		drivingEventRepository.deleteAllInBatch();
 		metricRepository.deleteAllInBatch();
 		reportRepository.deleteAllInBatch();
 		segmentRepository.deleteAllInBatch();
@@ -98,7 +105,7 @@ class ScoreJobTest {
 
 	@Test
 	void 지표와_구간과_리포트를_만들고_COMPLETED로_끝난다() throws Exception {
-		completedTrip(30_000, "2026-11-25T01:00:00Z", 0x10);
+		Trip braking = completedTrip(30_000, "2026-11-25T01:00:00Z", 0x10);
 		completedTrip(30_000, "2026-11-25T02:00:00Z", 0x20);
 		inProgressTrip();
 
@@ -117,6 +124,11 @@ class ScoreJobTest {
 		assertThat(outboxRepository.findAllByAggregateTypeAndAggregateIdOrderById(
 				OutboxAggregateType.VEHICLE_SCORE_REPORT, report.getId()))
 				.extracting(Outbox::getEventType).containsExactly(OutboxEventType.VEHICLE_SCORE_REPORTED);
+		assertThat(drivingEventRepository.count()).isEqualTo(2);
+		assertThat(drivingEventRepository.findByTripOrderByStartedAtAscIdAsc(braking))
+				.extracting(DrivingEvent::getEventType).containsExactly(DrivingEventType.BRAKE);
+		assertThat(outboxRepository.findAllByAggregateTypeAndAggregateIdOrderById(OutboxAggregateType.TRIP, braking.getId()))
+				.extracting(Outbox::getEventType).containsExactly(OutboxEventType.TRIP_EVENTS_RECORDED);
 	}
 
 	@Test
@@ -130,15 +142,19 @@ class ScoreJobTest {
 		assertThat(nothingNew.getJobInstanceId()).isNotEqualTo(first.getJobInstanceId());
 		assertThat(metricRepository.count()).isEqualTo(1);
 		assertThat(reportRepository.count()).isEqualTo(1);
-		assertThat(outboxRepository.count()).isEqualTo(1);
+		assertThat(drivingEventRepository.count()).isEqualTo(1);
+		// 리포트 1건 + 이벤트가 있는 trip 1건
+		assertThat(outboxRepository.count()).isEqualTo(2);
 
+		// 이벤트가 없는 trip은 TRIP_EVENTS_RECORDED를 남기지 않는다
 		completedTrip(30_000, "2026-11-26T01:00:00Z", 0x00);
 		jobOperatorTestUtils.startJob();
 
 		assertThat(metricRepository.count()).isEqualTo(2);
 		assertThat(segmentRepository.count()).isEqualTo(1);
 		assertThat(reportRepository.count()).isEqualTo(2);
-		assertThat(outboxRepository.count()).isEqualTo(2);
+		assertThat(drivingEventRepository.count()).isEqualTo(1);
+		assertThat(outboxRepository.count()).isEqualTo(3);
 	}
 
 	@Test
@@ -155,7 +171,7 @@ class ScoreJobTest {
 	}
 
 	/** dis가 distanceM이고, 종료 1분 전에 eventMask가 켜진 microtrip 하나가 있는 종료된 trip */
-	private void completedTrip(int distanceM, String endedAt, int eventMask) {
+	private Trip completedTrip(int distanceM, String endedAt, int eventMask) {
 		Instant end = Instant.parse(endedAt);
 		Trip trip = Trip.builder().vehicleId(VIN).tid(++tid).build();
 		trip.complete(trip(VIN, tid, end.minusSeconds(1200).toString(), endedAt, distanceM));
@@ -168,6 +184,7 @@ class ScoreJobTest {
 				.speed(60)
 				.eventMask((short) eventMask)
 				.build());
+		return trip;
 	}
 
 	private void inProgressTrip() {

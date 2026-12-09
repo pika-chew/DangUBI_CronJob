@@ -49,6 +49,7 @@ import com.pikachew.dangUBI.batch.reconcile.port.SourceObjectStore;
 import com.pikachew.dangUBI.domain.outbox.entity.Outbox;
 import com.pikachew.dangUBI.domain.outbox.entity.OutboxEventType;
 import com.pikachew.dangUBI.domain.outbox.repository.OutboxRepository;
+import com.pikachew.dangUBI.domain.score.repository.DrivingEventRepository;
 import com.pikachew.dangUBI.domain.score.repository.ScoreSegmentRepository;
 import com.pikachew.dangUBI.domain.score.repository.TripScoreMetricRepository;
 import com.pikachew.dangUBI.domain.score.repository.VehicleScoreReportRepository;
@@ -94,6 +95,9 @@ class DailyJobTest {
 	@Autowired
 	private OutboxRepository outboxRepository;
 
+	@Autowired
+	private DrivingEventRepository drivingEventRepository;
+
 	@MockitoBean
 	private SourceObjectStore sourceObjectStore;
 
@@ -120,6 +124,7 @@ class DailyJobTest {
 	void cleanUp() {
 		jobRepositoryTestUtils.removeJobExecutions();
 		outboxRepository.deleteAllInBatch();
+		drivingEventRepository.deleteAllInBatch();
 		metricRepository.deleteAllInBatch();
 		reportRepository.deleteAllInBatch();
 		segmentRepository.deleteAllInBatch();

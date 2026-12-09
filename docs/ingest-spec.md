@@ -112,19 +112,30 @@ trip 분리는 DB에서 하므로 경로로 나눌 이득이 없다.
 | --- | --- | --- |
 | `trip` | `(vehicle_id, tid)` 유니크 | 상태, ty=3 요약값(시작·종료 시각, 주행거리, 최고·평균 속도, 주행 시간), microtrip 수집 시각 범위, 마지막 적재 시각 |
 | `trip_microtrip` | `(collected_at, idempotency_key)` 유니크. 키가 clt를 포함한 해시라 키 단독 유니크와 같고, 수집 시각으로 시작해 적재가 인덱스의 그날 구간만 건드린다 | microtrip 한 건의 수집 시각(`clt`), 속도(`sp`), 이벤트 비트(`em`). 인덱스 `(trip_id, collected_at)` |
-| `outbox` | `(aggregate_type, aggregate_id, event_type)` 유니크 | 적재와 같은 트랜잭션에서 남기는 발행 대기 이벤트. 인덱스 `(status, id)` |
+| `outbox` | `(aggregate_type, aggregate_id, event_type)` 유니크 | 업무 데이터와 같은 트랜잭션에서 남기는 발행 대기 이벤트. 인덱스 `(status, id)`. 상세는 아래 |
 
-### outbox 이벤트
+scoreJob이 만드는 테이블(`trip_score_metric`, `driving_event` 등)은 score-spec.md 10장에 있다. DangUBI_Sync만 읽고 쓰는 `app_user`, `vehicle_public_id`, `vehicle_link`, `user_event_inbox`도 같은 schema 파일에 DDL만 둔다(score-spec.md 10장).
 
-ingestJob Writer가 trip을 저장하는 chunk 트랜잭션 안에서 함께 기록한다. 적재가 롤백되면 이벤트도 남지 않는다.
+### outbox
 
-| event_type | 기록 시점 |
+이 저장소와 DangUBI_Sync가 같이 쓰는 이벤트 테이블이다. 이 저장소는 업무 데이터와 같은 chunk 트랜잭션에서 `PENDING` 행을 남기고, Sync가 `PENDING` 행을 `id` 순서로 읽어 발행한 뒤 상태를 바꾼다.
+
+| 컬럼 | 내용 |
 | --- | --- |
-| `TRIP_STARTED` | trip을 처음 만들 때. ty=3이 먼저 와도 생성 이벤트가 먼저 남는다 |
-| `TRIP_COMPLETED` | trip이 `IN_PROGRESS`에서 `COMPLETED`로 바뀔 때. 이미 종료된 trip의 ty=3을 다시 받으면 남기지 않는다 |
+| `status` | `PENDING`(발행 대기, 재시도 대기 포함), `PUBLISHED`(발행 완료), `SKIPPED`(Sync가 처리할 필요 없어 넘김), `FAILED`(재시도를 다 써도 실패). `SKIPPED`·`FAILED`는 Sync만 기록한다 |
+| `attempt_count` | Sync의 발행 시도 횟수. 이 저장소는 0으로 남긴다 |
+| `next_attempt_at` | Sync가 다음에 시도할 시각. 첫 시도 전에는 NULL |
+| `last_error` | Sync의 마지막 실패 이유 (최대 512자) |
 
-- `payload`는 식별자만 담은 JSON이다: `{"tripId":1,"vehicleId":"vehicle-001","tid":354}`. 상세 값은 소비자가 `trip` 테이블에서 읽는다.
-- 새 행은 `status=PENDING`이다. PENDING 행을 발행하고 `PUBLISHED`로 바꾸는 relay는 아직 없다.
+| aggregate_type / event_type | 기록하는 쪽 | 내용 |
+| --- | --- | --- |
+| `TRIP` / `TRIP_EVENTS_RECORDED` | scoreJob | trip 하나의 개별 운전 이벤트를 `driving_event`에 남겼다 (score-spec.md 4·8장) |
+| `VEHICLE_SCORE_REPORT` / `VEHICLE_SCORE_REPORTED` | scoreJob | 차량 하루 리포트를 남겼다 (score-spec.md 7장) |
+| `VEHICLE_LINK` / `VEHICLE_LINKED` | DangUBI_Sync | 사용자와 차량을 연결했다 |
+| `TRIP` / `TRIP_STARTED`, `TRIP_COMPLETED` | 없음 (기록 중단) | 예전 ingestJob이 남긴 행. 새로 기록하지 않는다. Sync는 `SKIPPED`로 넘긴다 |
+
+- ingestJob은 outbox를 남기지 않는다. 고객 조회 모델에 필요한 이벤트는 scoreJob이 남긴다.
+- 운영 DB에 이미 있는 outbox에는 `ALTER TABLE outbox ADD COLUMN IF NOT EXISTS`로 재시도 컬럼을 더한다. 기존 행은 `attempt_count=0`, 나머지 NULL이 된다. `status`는 `VARCHAR`라 새 상태값에 DDL이 필요 없다.
 
 "어디까지 읽었나"는 Spring Batch 실행 기록(`targetDate`별 JobInstance)으로 관리한다. 파일별 처리 기록 표는 두지 않는다.
 

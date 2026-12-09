@@ -61,8 +61,8 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
    ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=scoreJob --ubi.batch.score.basis=test'
    ```
 
-   기대 로그: `score metric chunk: trip 지표 1건 저장`, `score report chunk: 차량 1대, 닫은 구간 0개, 리포트 1건`
-   기대 데이터: `trip_score_metric` 1행(급가속 1회, 급회전 2회), `vehicle_score_report` 1행(`score` NULL), `outbox`에 `VEHICLE_SCORE_REPORTED` 1행
+   기대 로그: `score metric chunk: trip 지표 1건, 운전 이벤트 3건, outbox 1건 저장`, `score report chunk: 차량 1대, 닫은 구간 0개, 리포트 1건`
+   기대 데이터: `trip_score_metric` 1행(급가속 1회, 급회전 2회), `driving_event` 3행(`ACCEL` 1, `TURN` 2), `vehicle_score_report` 1행(`score` NULL), `outbox`에 `TRIP_EVENTS_RECORDED`·`VEHICLE_SCORE_REPORTED` 각 1행
 
    scoreJob은 파라미터 없이 매번 새 실행을 만든다. 다시 실행해도 새로 종료된 trip이 없으면 아무것도 만들지 않는다.
 
@@ -96,7 +96,7 @@ scripts/run-score-demo.sh
 1. `scripts/make-score-sample.py`가 `../local-storage`에 수집 파일(2026-11-20–22, microtrip 2초 주기, ty=3 포함)을 만들고, 같은 규칙으로 계산한 **예상 점수**를 출력한다.
 2. 날짜마다 ingestJob을 실행한다.
 3. scoreJob을 test 기준(구간 50km, 반영 범위 600km), 대기 시간 0초(`--ubi.batch.score.settle-delay=0s`)로 실행한다.
-4. `scripts/score-report.sql`로 차량별 최신 리포트, 구간, outbox 이벤트를 조회한다. 1번의 예상 점수와 같아야 한다.
+4. `scripts/score-report.sql`로 차량별 최신 리포트, 구간, 운전 이벤트 수, outbox 이벤트를 조회한다. 1번의 예상 점수와 같아야 한다. 운전 이벤트의 종류별 수와 과속거리 합은 리포트의 카운트 합과 같아야 한다.
 
 기본 시드의 예상 결과:
 
