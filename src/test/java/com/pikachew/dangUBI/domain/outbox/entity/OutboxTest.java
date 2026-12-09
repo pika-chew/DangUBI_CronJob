@@ -18,6 +18,9 @@ class OutboxTest {
 
 		assertThat(outbox.getStatus()).isEqualTo(OutboxStatus.PENDING);
 		assertThat(outbox.getPublishedAt()).isNull();
+		assertThat(outbox.getAttemptCount()).isZero();
+		assertThat(outbox.getNextAttemptAt()).isNull();
+		assertThat(outbox.getLastError()).isNull();
 	}
 
 }
