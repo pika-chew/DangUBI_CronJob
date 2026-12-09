@@ -85,6 +85,21 @@ clt(초)   0   2   4   6   8  10  …  20  22
 - `em`이 없는 주기는 횟수와 과속거리에서 뺀다. D는 `dis`를 그대로 쓴다.
 - 미평가 주기가 많은 trip을 통째로 뺄지는 운영 데이터를 보고 정한다.
 
+### 개별 운전 이벤트 (`driving_event`)
+
+횟수·과속거리와 같은 판정에서 이벤트 하나하나를 `driving_event`에 남긴다. 점수 계산에는 쓰지 않고, DangUBI_Sync가 고객 조회 모델(이벤트 이력)을 채울 때 읽는다.
+
+| event_type | 한 행의 단위 | `overspeed_km` |
+| --- | --- | --- |
+| `ACCEL`, `BRAKE`, `TURN` | 위 "횟수"의 기동 하나. 시작 판정 규칙이 같아 행 수 = 횟수 | 0 |
+| `OVERSPEED` | 과속 비트가 켜진 주기가 이어지고 간격이 4초 이하인 묶음 하나 (기동과 같은 연속 규칙) | 묶음 안 주기 거리의 합 |
+
+- `first_microtrip_id`, `started_at`은 이벤트를 처음 관측한 microtrip과 그 `clt`, `ended_at`은 같은 묶음이 이어진 마지막 microtrip의 `clt`다. 한 주기만 켜졌으면 두 시각이 같다. **관측한 microtrip 시각이지 실제 기동의 물리적 시작·종료 시각이 아니다.**
+- `sp`가 없는 과속 주기도 과속 묶음에 포함하고 거리는 0으로 더한다. 연속 여부는 비트만으로 본다. 모든 주기에 `sp`가 없으면 `overspeed_km=0`인 행이 남는다.
+- `em`이 없는 주기는 모든 묶음을 끊는다. 그 앞 이벤트는 마지막으로 켜진 주기에서 끝난다.
+- 불변식: 행에서 다시 센 `ACCEL`·`BRAKE`·`TURN` 수와 `OVERSPEED` 행의 `overspeed_km` 합은 `trip_score_metric`의 횟수·과속거리와 같다. 그래서 이벤트를 저장해도 점수는 바뀌지 않는다.
+- `dis`가 없어 평가하지 않은 trip은 행을 남기지 않는다.
+
 ## 5. 구간 감점
 
 ### 구간
@@ -196,7 +211,7 @@ scoreJob은 실행할 때마다, 새로 지표를 만든 차량마다 리포트�
 
 - 이번 실행에서 닫힌 구간이 없으면 점수는 직전과 같고 변화량은 0이다. 오늘 카운트는 그대로 남긴다.
 - 리포트와 같은 chunk 트랜잭션에서 outbox에 `VEHICLE_SCORE_REPORT` / `VEHICLE_SCORE_REPORTED`를 남긴다. outbox는 `(aggregate_type, aggregate_id, event_type)`이 유니크라 차량이 아니라 리포트 행을 대상으로 한다.
-- payload에는 받는 쪽(query server)이 DB를 조회하지 않고 처리하도록 **리포트 값을 모두 담는다**. 숫자는 소수 둘째 자리로 반올림하고, 반올림 전 값은 리포트 테이블에 남는다. 발행은 Strimzi(Kafka Connect CDC)가 outbox 테이블을 읽어서 한다.
+- payload에는 받는 쪽(query server)이 DB를 조회하지 않고 처리하도록 **리포트 값을 모두 담는다**. 숫자는 소수 둘째 자리로 반올림하고, 반올림 전 값은 리포트 테이블에 남는다. 발행은 DangUBI_Sync가 outbox를 읽어서 한다 (outbox 상태·컬럼은 ingest-spec.md 7장).
 
 ```json
 {"reportId":1,"vehicleId":"0DS614RB2TT925001","reportDate":"2026-11-26",
@@ -221,10 +236,12 @@ scoreJob은 실행할 때마다, 새로 지표를 만든 차량마다 리포트�
 
 | Step | chunk 항목 | 하는 일 |
 | --- | --- | --- |
-| `scoreMetricStep` | trip | 아직 지표가 없는 `COMPLETED` trip마다 microtrip으로 이벤트를 판정해 `trip_score_metric`을 만든다 |
+| `scoreMetricStep` | trip | 아직 지표가 없는 `COMPLETED` trip마다 microtrip으로 이벤트를 판정해 `trip_score_metric`과 `driving_event`를 만들고, 이벤트가 있는 trip은 outbox에 `TRIP_EVENTS_RECORDED`를 남긴다 |
 | `scoreReportStep` | 차량 | 리포트에 담지 않은 지표가 있는 차량(VIN)마다 구간을 닫고(`score_segment`), 리포트와 outbox 이벤트를 남긴다 |
 
 - 처리한 것은 지표·구간·리포트가 채워져 다음 조회에서 빠진다. 실패 뒤 다시 실행하면 남은 것만 처리하고, 이미 만든 구간·리포트를 두 번 만들지 않는다.
+- `scoreMetricStep`은 지표, `driving_event`, `TRIP_EVENTS_RECORDED`를 같은 chunk 트랜잭션에서 저장한다. chunk가 실패하면 셋 다 롤백되고, 다시 실행하면 지표가 없는 trip만 읽으므로 중복이 생기지 않는다. 유니크 제약(`trip_score_metric.trip_id`, `driving_event`의 `(trip_id, event_type, first_microtrip_id)`, outbox의 대상·종류)이 한 번 더 막는다.
+- `TRIP_EVENTS_RECORDED`는 `aggregate_type=TRIP`, `aggregate_id`=trip id이고, payload는 식별자와 이벤트 수만 담는다: `{"tripId":1,"vehicleId":"0DS614RB2TT925001","eventCount":3}`. 이벤트 상세는 Sync가 `driving_event`에서 읽는다. 이벤트가 0건인 trip(`dis`가 없는 trip 포함)은 남기지 않는다.
 - `dis`가 없는 `COMPLETED` trip은 평가할 수 없어 거리와 이벤트를 모두 0으로 기록한다. 지표를 남겨야 다음 실행에서 다시 잡히지 않는다.
 - 쌓는 순서는 trip 종료 시각(`edt`)이다. 없으면 마지막 수집 시각, 그것도 없으면 trip을 마지막으로 고친 시각을 쓴다.
 - **trip이 마지막으로 적재된 뒤 `settle-delay`(24시간)가 지나야 지표를 만든다.** 지표는 한 번 만들면 다시 계산하지 않으므로, ty=3 뒤에 늦게 복사된 microtrip 파일을 같은 날짜로 다시 적재할 시간을 둔다. ingestJob은 새 microtrip이나 ty=3을 받은 trip마다 `trip.last_ingested_at`을 남기고, scoreJob은 이 시각부터 기다린다. 수집 범위 안쪽에 들어온 microtrip도 이 시각을 다시 남기므로 대기 시간을 다시 센다. 이미 저장된 microtrip만 다시 온 경우는 바꾸지 않는다.
@@ -255,6 +272,16 @@ scoreJob은 실행할 때마다, 새로 지표를 만든 차량마다 리포트�
 | `trip_score_metric` | `trip_id` 유니크 | trip 하나의 VIN, D, 과속거리, 급가속·급감속·급회전 횟수, 야간 가중값(`weighted_night_*` = Σ r_h × 그 시간대 발생분), 미평가 주기 수. 묶인 구간(`segment_id`)과 리포트(`report_id`) |
 | `score_segment` | `(vehicle_id, sequence_no)` 유니크 | 닫힌 구간 하나의 집계값 합과 그 구간만의 감점 |
 | `vehicle_score_report` | 인덱스 `(vehicle_id, report_date)` | 7장 리포트 |
+| `driving_event` | `(trip_id, event_type, first_microtrip_id)` 유니크. 인덱스 `(vehicle_id, started_at, id)` | 4장 개별 운전 이벤트. trip, 첫 관측 microtrip을 FK로 가리킨다 |
+
+DangUBI_Sync만 읽고 쓰는 테이블도 같은 schema 파일에 DDL만 둔다. 이 저장소에는 엔티티가 없다.
+
+| 표 | 키 | 내용 |
+| --- | --- | --- |
+| `app_user` | `sub`(UUID, Cognito sub) | 앱 사용자. 개인정보와 탈퇴 상태는 두지 않는다 |
+| `vehicle_public_id` | `vehicle_id`, `public_id` 유니크 | 가명 VIN의 공개 ID(Vault Transit HMAC)와 키 버전 |
+| `vehicle_link` | `vehicle_id` 유니크 | 사용자와 차량의 연결. 차량은 평생 한 번만 연결한다. `sub` → `app_user`, `vehicle_id` → `vehicle_public_id` FK라 공개 ID를 먼저 저장해야 연결할 수 있다 |
+| `user_event_inbox` | `event_id` | 사용자 이벤트(`USER_CREATED`, `VEHICLE_LINK_REQUESTED`) 처리 결과(`PROCESSED`, `LINK_FAILED`)와 실패 이유 |
 
 - 야간 가중값은 지표를 만들 때의 야간 감점률로 계산해 저장한다. 감점률을 바꾸면 그 뒤에 만든 지표부터 반영된다.
 - 반영 감점 = 범위 안 구간 집계값을 모두 더해 계산한 감점이다. 구간 감점을 구간 거리로 가중 평균한 값과 같다.

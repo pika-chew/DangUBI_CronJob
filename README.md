@@ -17,8 +17,8 @@ java -jar build/libs/dangUBI-0.0.1-SNAPSHOT.jar \
 
 - `local` 프로필은 테이블을 자동으로 만든다.
   - Spring Batch 메타 테이블(`BATCH_*`): `spring.batch.jdbc.initialize-schema=always`
-  - 업무 테이블(`trip`, `trip_microtrip`, `outbox`): `src/main/resources/db/trip-schema-postgresql.sql`
-- 운영은 둘 다 자동으로 만들지 않는다. 배포 전에 `spring-batch-core` jar 안의 `org/springframework/batch/core/schema-postgresql.sql`과 `db/trip-schema-postgresql.sql`을 앱 계정으로 실행해 둔다. 테이블 주인이 앱 계정이어야 배치가 읽고 쓸 수 있다.
+  - 업무 테이블(`trip`, `trip_microtrip`, `outbox`, 점수 테이블, DangUBI_Sync 전용 테이블): `src/main/resources/db/trip-schema-postgresql.sql`
+- 운영은 둘 다 앱이 자동으로 만들지 않는다. `db/trip-schema-postgresql.sql`은 GitOps의 db-init Job이 Argo CD PreSync마다 실행한다(여러 번 실행해도 안전하다). `spring-batch-core` jar 안의 `org/springframework/batch/core/schema-postgresql.sql`은 미리 앱 계정으로 실행해 둔다. 테이블 주인이 앱 계정이어야 배치가 읽고 쓸 수 있다.
 - 날짜 단위 Job(dailyJob, reconcileJob, ingestJob)은 날짜를 설정값 `--ubi.batch.{daily|reconcile|ingest}.target-date=yyyy-MM-dd`로 받는다. 비우면 어제(KST)다. Job 파라미터(`targetDate`, `run`)는 Job이 붙이며, 명령줄 `key=value` 파라미터는 Spring Batch가 버린다.
 - 같은 날짜를 다시 띄우면 실패한 실행은 이어서, 완료된 실행은 `run`을 올려 처음부터 다시 처리한다. 다시 처리해도 결과는 중복되지 않는다.
 - 날짜는 모두 KST 기준이다(경로 날짜, `targetDate`). DB 시각 컬럼은 UTC로 저장한다.
