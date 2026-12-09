@@ -16,6 +16,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.pikachew.dangUBI.batch.score.config.ScoreProperties;
+import com.pikachew.dangUBI.batch.score.dto.TripScoreResult;
 import com.pikachew.dangUBI.batch.score.writer.TripScoreMetricWriter;
 import com.pikachew.dangUBI.domain.score.entity.ScoreTally;
 import com.pikachew.dangUBI.domain.score.entity.TripScoreMetric;
@@ -62,7 +63,7 @@ class ScoreTripReaderTest {
 		String vehicleId = "0DS614RB2TT925001";
 		Trip trip = completed(vehicleId, 1);
 
-		writer.write(new Chunk<>(List.of(metric(trip))));
+		writer.write(new Chunk<>(List.of(new TripScoreResult(metric(trip), List.of()))));
 		metricRepository.flush();
 
 		assertThat(metricRepository.count()).isEqualTo(1);
