@@ -35,8 +35,6 @@ import com.pikachew.dangUBI.batch.ingest.port.TelemetryFileReader;
 import com.pikachew.dangUBI.common.consts.IngestStaticValues;
 import com.pikachew.dangUBI.common.exception.ErrorStatus;
 import com.pikachew.dangUBI.common.exception.GeneralException;
-import com.pikachew.dangUBI.domain.outbox.entity.Outbox;
-import com.pikachew.dangUBI.domain.outbox.entity.OutboxEventType;
 import com.pikachew.dangUBI.domain.outbox.repository.OutboxRepository;
 import com.pikachew.dangUBI.domain.trip.entity.TripStatus;
 import com.pikachew.dangUBI.domain.trip.repository.TripMicrotripRepository;
@@ -108,8 +106,7 @@ class IngestJobTest {
 		assertThat(microtripRepository.count()).isEqualTo(1);
 		assertThat(tripRepository.findByVehicleIdAndTid("vehicle-001", 354).orElseThrow().getStatus())
 				.isEqualTo(TripStatus.COMPLETED);
-		assertThat(outboxRepository.findAll()).extracting(Outbox::getEventType)
-				.containsExactlyInAnyOrder(OutboxEventType.TRIP_STARTED, OutboxEventType.TRIP_COMPLETED);
+		assertThat(outboxRepository.count()).isZero();
 	}
 
 	@Test
@@ -125,7 +122,6 @@ class IngestJobTest {
 		verify(telemetryFileReader, times(2)).read(FILE_A);
 		assertThat(tripRepository.count()).isEqualTo(1);
 		assertThat(microtripRepository.count()).isEqualTo(1);
-		assertThat(outboxRepository.count()).isEqualTo(2);
 	}
 
 	@Test
