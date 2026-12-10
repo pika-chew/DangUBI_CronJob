@@ -41,6 +41,12 @@ ubi:
       requeue-poll-interval: 1m
       # 처리할 날짜(KST). 비우면 어제(KST). 로컬 시연·수동 실행에서만 --ubi.batch.daily.target-date=2026-11-20으로 준다
       # target-date:
+    # microtrip 연속성 검사 (docs/microtrip-check-spec.md)
+    microtrip-check:
+      # chunk 하나에 담는 trip 수
+      chunk-size: 100
+      # 이어지는 두 수집 시각 사이가 이 이상이면 빈 구간 하나로 센다(microtrip 한 건 이상 누락). VERIFIED 판정에는 쓰지 않는다
+      gap-threshold: 4s
     # 안전운전 점수 (docs/score-spec.md 9장)
     score:
       # 쓸 기준(bases의 이름). 테스트 실행은 --ubi.batch.score.basis=test
