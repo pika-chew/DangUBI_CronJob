@@ -1,11 +1,19 @@
 package com.pikachew.dangUBI.common.consts;
 
+import java.time.Duration;
+
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
 /** trip 도메인 고정값 */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TripStaticValues {
+
+	/**
+	 * 단말기의 microtrip 전송 주기. 운영 데이터에서 started_at은 첫 microtrip 시각, ended_at은 마지막 microtrip 시각 + 이 주기다
+	 * (docs/microtrip-check-spec.md).
+	 */
+	public static final Duration TRIP_MICROTRIP_INTERVAL = Duration.ofSeconds(2);
 
 	/**
 	 * microtrip 한 건을 넣는 SQL. JDBC batch로 여러 건을 묶어 보낸다.
