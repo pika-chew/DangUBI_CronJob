@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.pikachew.dangUBI.domain.score.entity.ScoreTally;
 import com.pikachew.dangUBI.domain.score.entity.TripScoreMetric;
+import com.pikachew.dangUBI.domain.trip.entity.MicrotripCheckStatus;
 import com.pikachew.dangUBI.domain.trip.entity.Trip;
 import com.pikachew.dangUBI.domain.trip.entity.TripStatus;
 import com.pikachew.dangUBI.domain.trip.repository.TripRepository;
@@ -71,7 +72,7 @@ class TripScoreMetricRepositoryTest {
 		Long id = tripRepository.saveAndFlush(trip).getId();
 		entityManager.clear();
 
-		assertThat(metricRepository.findUnscoredTripIds(TripStatus.COMPLETED, 0, ingestedAt, Limit.of(10))).containsExactly(id);
+		assertThat(metricRepository.findUnscoredTripIds(TripStatus.COMPLETED, MicrotripCheckStatus.VERIFIED, 0, ingestedAt, Limit.of(10))).containsExactly(id);
 	}
 
 	private Trip savedTrip(long tid) {

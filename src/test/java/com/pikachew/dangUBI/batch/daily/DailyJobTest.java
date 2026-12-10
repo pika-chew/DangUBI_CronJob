@@ -5,6 +5,7 @@ import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_JOB_NAM
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_REQUEUE_WAIT_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_TARGET_DATE_PARAM;
 import static com.pikachew.dangUBI.common.consts.IngestStaticValues.INGEST_FILE_STEP_NAME;
+import static com.pikachew.dangUBI.common.consts.MicrotripCheckStaticValues.MICROTRIP_CHECK_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.ReconcileStaticValues.RECONCILE_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_METRIC_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_REPORT_STEP_NAME;
@@ -13,6 +14,7 @@ import static com.pikachew.dangUBI.domain.trip.model.TripSnapshotFixtures.trip;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
@@ -39,9 +41,11 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import com.pikachew.dangUBI.batch.ingest.dto.ParsedTelemetryFile;
 import com.pikachew.dangUBI.batch.ingest.port.TelemetryFileReader;
+import com.pikachew.dangUBI.batch.microtripcheck.writer.MicrotripCheckWriter;
 import com.pikachew.dangUBI.batch.reconcile.port.ObjectRef;
 import com.pikachew.dangUBI.batch.reconcile.port.RawObjectStore;
 import com.pikachew.dangUBI.batch.reconcile.port.RequeuePublisher;
@@ -54,6 +58,7 @@ import com.pikachew.dangUBI.domain.score.repository.ScoreSegmentRepository;
 import com.pikachew.dangUBI.domain.score.repository.TripScoreMetricRepository;
 import com.pikachew.dangUBI.domain.score.repository.VehicleScoreReportRepository;
 import com.pikachew.dangUBI.domain.trip.entity.TripStatus;
+import com.pikachew.dangUBI.domain.trip.repository.TripMicrotripCheckRepository;
 import com.pikachew.dangUBI.domain.trip.repository.TripMicrotripRepository;
 import com.pikachew.dangUBI.domain.trip.repository.TripRepository;
 import com.pikachew.dangUBI.infra.swift.TelemetryFileFormatException;
@@ -98,6 +103,12 @@ class DailyJobTest {
 	@Autowired
 	private DrivingEventRepository drivingEventRepository;
 
+	@Autowired
+	private TripMicrotripCheckRepository checkRepository;
+
+	@MockitoSpyBean
+	private MicrotripCheckWriter microtripCheckWriter;
+
 	@MockitoBean
 	private SourceObjectStore sourceObjectStore;
 
@@ -126,6 +137,7 @@ class DailyJobTest {
 		outboxRepository.deleteAllInBatch();
 		drivingEventRepository.deleteAllInBatch();
 		metricRepository.deleteAllInBatch();
+		checkRepository.deleteAllInBatch();
 		reportRepository.deleteAllInBatch();
 		segmentRepository.deleteAllInBatch();
 		microtripRepository.deleteAllInBatch();
@@ -148,14 +160,34 @@ class DailyJobTest {
 		assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(execution.getJobParameters().getString(DAILY_TARGET_DATE_PARAM)).isEqualTo("2026-11-10");
 		assertThat(execution.getStepExecutions()).extracting(StepExecution::getStepName).containsExactly(
-				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME);
+				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME,
+				SCORE_REPORT_STEP_NAME);
 		verify(requeuePublisher).publish(objects(FILE_B));
 		assertThat(steps(execution).get(DAILY_REQUEUE_WAIT_STEP_NAME).getWriteCount()).isEqualTo(1);
 		assertThat(tripRepository.findByVehicleIdAndTid("vehicle-001", 354).orElseThrow().getStatus()).isEqualTo(TripStatus.COMPLETED);
+		assertThat(checkRepository.count()).isEqualTo(1);
 		assertThat(metricRepository.count()).isEqualTo(1);
 		assertThat(reportRepository.count()).isEqualTo(1);
 		assertThat(outboxRepository.findAll()).extracting(Outbox::getEventType)
 				.contains(OutboxEventType.VEHICLE_SCORE_REPORTED);
+	}
+
+	@Test
+	void microtrip_검사가_실패해도_점수는_끝내고_Job은_FAILED로_끝난다() throws Exception {
+		given(sourceObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
+		given(rawObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
+		given(telemetryFileReader.listFiles(DATE)).willReturn(List.of(FILE_A));
+		given(telemetryFileReader.read(FILE_A)).willReturn(fileWithCompletedTrip(FILE_A));
+		willThrow(new IllegalStateException("검사 결과 저장 실패")).given(microtripCheckWriter).write(any());
+
+		JobExecution execution = jobOperatorTestUtils.startJob();
+
+		assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
+		assertThat(steps(execution).get(MICROTRIP_CHECK_STEP_NAME).getExitStatus().getExitCode()).isEqualTo(ExitStatus.FAILED.getExitCode());
+		assertThat(steps(execution).get(SCORE_REPORT_STEP_NAME).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+		assertThat(checkRepository.count()).isZero();
+		assertThat(metricRepository.count()).isEqualTo(1);
+		assertThat(reportRepository.count()).isEqualTo(1);
 	}
 
 	@Test
@@ -229,7 +261,7 @@ class DailyJobTest {
 		assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(restarted.getJobInstanceId()).isEqualTo(failed.getJobInstanceId());
 		assertThat(restarted.getStepExecutions()).extracting(StepExecution::getStepName)
-				.containsExactly(INGEST_FILE_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME);
+				.containsExactly(INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME);
 		assertThat(reportRepository.count()).isEqualTo(1);
 	}
 
@@ -250,7 +282,8 @@ class DailyJobTest {
 		assertThat(second.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(2L);
 		assertThat(second.getJobParameters().getString(DAILY_TARGET_DATE_PARAM)).isEqualTo("2026-11-10");
 		assertThat(second.getStepExecutions()).extracting(StepExecution::getStepName).containsExactly(
-				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME);
+				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME,
+				SCORE_REPORT_STEP_NAME);
 		assertThat(tripRepository.count()).isEqualTo(1);
 		assertThat(microtripRepository.count()).isEqualTo(1);
 		assertThat(metricRepository.count()).isEqualTo(1);
