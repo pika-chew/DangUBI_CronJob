@@ -1,6 +1,6 @@
 # 로컬 실행 (local 프로필)
 
-S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local 프로필에서는 외부 연동 구현체 대신 로컬 디렉터리를 읽는 구현체가 주입된다.
+S3·Swift·SQS 없이 배치 Job을 로컬에서 돌린다. local 프로필에서는 외부 연동 구현체 대신 로컬 디렉터리를 읽는 구현체가 주입된다.
 
 | 포트 | 운영 구현체 | local 프로필 구현체 | 하는 일 |
 | --- | --- | --- | --- |
@@ -55,7 +55,13 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
    기대 로그: `파일 2개, microtrip 저장 3건·중복 0건, trip 종료 1건, 새 trip 1건, 건너뛴 줄 1줄`
    기대 데이터: `trip`에 vehicle-001 tid 1이 `COMPLETED`, `trip_microtrip` 3행
 
-5. scoreJob을 실행한다. 샘플은 15km뿐이라 테스트 기준(구간 50km)으로도 구간이 닫히지 않는다.
+5. microtripCheckJob을 실행한다. 날짜 파라미터 없이 아직 검사하지 않은 종료된 trip을 검사한다.
+
+   ```bash
+   ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=microtripCheckJob'
+   ```
+
+6. scoreJob을 실행한다. 샘플은 15km뿐이라 테스트 기준(구간 50km)으로도 구간이 닫히지 않는다.
 
    ```bash
    ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=scoreJob --ubi.batch.score.basis=test'
@@ -66,11 +72,19 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
 
    scoreJob은 파라미터 없이 매번 새 실행을 만든다. 다시 실행해도 새로 종료된 trip이 없으면 아무것도 만들지 않는다.
 
+7. microtripPurgeJob을 실행한다. 날짜 파라미터 없이 보관 기간이 지난 점수 지표의 microtrip을 지운다. 이 샘플의 지표는 방금 만들어졌으므로 기본 보관 기간(7일)에는 삭제 대상이 없다.
+
+   ```bash
+   ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=microtripPurgeJob'
+   ```
+
+   두 Job은 단독 실행할 때마다 새 실행을 만든다. dailyJob과 같은 시각에는 함께 실행하지 않는다.
+
 같은 날짜로 다시 띄우면 완료된 날짜라 `run`이 올라가 처음부터 다시 처리한다. 이미 넣은 레코드는 걸러진다. 처음부터 보려면 DB를 비운다(`docker compose down -v`).
 
 ## 하루 파이프라인 (dailyJob)
 
-운영에서는 매일 KST 03:00에 `dailyJob`이 어제(KST) 하루치를 reconcile → 복사 대기 → ingest → score 순서로 처리한다 (ingest-spec.md 8장). 로컬에서는 날짜를 지정해 돌린다.
+운영에서는 매일 KST 03:00에 `dailyJob`이 어제(KST) 하루치를 reconcile → 복사 대기 → ingest → microtrip 검사 → score → microtrip 삭제 순서로 처리한다 (ingest-spec.md 8장). 로컬에서는 날짜를 지정해 돌린다.
 
 ```bash
 scripts/make-local-sample.sh
@@ -78,8 +92,8 @@ scripts/make-local-sample.sh
 ```
 
 - 로컬 프로필은 복사 대기를 10초로 줄여 둔다. 수집 워커가 없어 재큐잉한 sample-c는 복사되지 않으므로, 10초 뒤 경고를 남기고 있는 파일로 적재한다.
-- `settle-delay=0s`를 주지 않으면 방금 적재한 trip은 24시간 뒤 실행까지 점수를 매기지 않는다.
-- 기대 로그: `S3 3건, Swift 2건, 누락 1건` → `1건이 복사되지 않아 있는 파일로 적재를 진행함` → `ingest chunk: …` → `score report chunk: 차량 1대, …`
+- `settle-delay=0s`를 주지 않아도 검사에서 VERIFIED를 받은 trip은 바로 점수를 매긴다. 검증되지 않은 trip은 기본 대기 시간(24시간)을 따른다.
+- 기대 로그: `S3 3건, Swift 2건, 누락 1건` → `1건이 복사되지 않아 있는 파일로 적재를 진행함` → `ingest chunk: …` → `microtrip check chunk: …` → `score report chunk: 차량 1대, …`. 삭제 대상은 없어 purge Step은 0건으로 끝난다.
 - 같은 날짜로 다시 띄우면 완료된 날짜라 `run`이 올라가 처음부터 다시 처리한다. 같은 레코드는 걸러지고 새로 종료된 trip이 없어 리포트는 더 생기지 않는다. 처음부터 보려면 DB를 비운다.
 
 ## 점수 시연 (더미 데이터)
