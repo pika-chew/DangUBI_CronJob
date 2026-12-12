@@ -71,6 +71,19 @@ class MicrotripCheckTripReaderTest {
 		assertThat(readAll(reader(10))).containsExactly(unchecked.getId());
 	}
 
+	@Test
+	void microtrip을_지운_trip은_그_뒤에_다시_적재돼도_읽지_않는다() {
+		Trip purged = completed(1, INGESTED_AT.plusSeconds(60));
+		TripMicrotripCheck check = check(purged, INGESTED_AT);
+		check.markMicrotripPurged(INGESTED_AT.plusSeconds(30));
+		checkRepository.save(check);
+		Trip stale = completed(2, INGESTED_AT.plusSeconds(60));
+		checkRepository.save(check(stale, INGESTED_AT));
+		tripRepository.flush();
+
+		assertThat(readAll(reader(10))).containsExactly(stale.getId());
+	}
+
 	private MicrotripCheckTripReader reader(int pageSize) {
 		return new MicrotripCheckTripReader(checkRepository, new MicrotripCheckProperties(pageSize, Duration.ofSeconds(4)));
 	}
