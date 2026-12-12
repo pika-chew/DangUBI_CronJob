@@ -25,7 +25,8 @@ import com.pikachew.dangUBI.batch.daily.decider.DailyResultDecider;
 import com.pikachew.dangUBI.batch.daily.tasklet.RequeueWaitTasklet;
 
 /**
- * dailyJob: 어제(KST) 하루치를 reconcile → 복사 대기 → ingest → microtrip 검사 → score 순서로 처리한다 (docs/ingest-spec.md 8장).
+ * dailyJob: 어제(KST) 하루치를 reconcile → 복사 대기 → ingest → microtrip 검사 → score → microtrip 삭제 순서로 처리한다
+ * (docs/ingest-spec.md 8장).
  *
  * 실행: --spring.batch.job.name=dailyJob   (매일 KST 03:00, K8s CronJob)
  * 파라미터는 받지 않는다. TargetDateRunIncrementer가 targetDate = 어제(KST)와 run(같은 날짜의 몇 번째 실행인지)을 붙인다.
@@ -39,7 +40,8 @@ import com.pikachew.dangUBI.batch.daily.tasklet.RequeueWaitTasklet;
  * 4. microtripCheckStep: 종료된 trip의 microtrip이 2초 간격으로 빠짐없이 들어왔는지 검사한다. VERIFIED인 trip은 5에서 settle-delay를 기다리지 않는다.
  *    실패해도 점수를 앞당기지 못할 뿐 24시간 대기 경로는 그대로라 다음 Step으로 넘어간다
  * 5. scoreMetricStep → scoreReportStep: 점수 지표와 하루 리포트·outbox 이벤트를 남긴다
- * 3, 5가 실패하면 Job을 멈춘다. 같은 날짜로 다시 띄우면 실패한 Step부터 이어서 처리한다.
+ * 6. microtripPurgeStep: 점수를 매긴 지 retention이 지난 trip의 microtrip을 지운다 (docs/microtrip-purge-spec.md)
+ * 3, 5, 6이 실패하면 Job을 멈춘다. 같은 날짜로 다시 띄우면 실패한 Step부터 이어서 처리한다.
  * 1, 2, 4가 실패했으면 끝까지 실행한 뒤 Job을 FAILED로 끝낸다 (DailyResultDecider). 이때 실패한 Step은 ABANDONED가 되어
  * 같은 날짜로 다시 띄워도 다시 돌지 않는다. 재큐잉은 reconcileJob을, 검사는 microtripCheckJob을 따로 돌린다.
  *
@@ -51,7 +53,8 @@ public class DailyJobConfig {
 
 	@Bean(DAILY_JOB_NAME)
 	public Job dailyJob(JobRepository jobRepository, DailyProperties dailyProperties, Step reconcileStep,
-			Step dailyRequeueWaitStep, Step ingestFileStep, Step microtripCheckStep, Step scoreMetricStep, Step scoreReportStep) {
+			Step dailyRequeueWaitStep, Step ingestFileStep, Step microtripCheckStep, Step scoreMetricStep, Step scoreReportStep,
+			Step microtripPurgeStep) {
 		DailyResultDecider resultDecider = new DailyResultDecider();
 		return new JobBuilder(DAILY_JOB_NAME, jobRepository)
 				.incrementer(new TargetDateRunIncrementer(DAILY_JOB_NAME, Clock.system(SERVICE_ZONE), dailyProperties.targetDate(), jobRepository))
@@ -61,6 +64,7 @@ public class DailyJobConfig {
 				.from(ingestFileStep).next(microtripCheckStep)
 				.from(microtripCheckStep).on("*").to(scoreMetricStep)
 				.from(scoreMetricStep).next(scoreReportStep)
+				.next(microtripPurgeStep)
 				.next(resultDecider).on(FlowExecutionStatus.FAILED.getName()).fail()
 				.from(resultDecider).on("*").end()
 				.end()
