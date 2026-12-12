@@ -46,6 +46,7 @@ VERIFIED 조건:
 - 대상은 `COMPLETED` trip 전체다. 이미 점수를 매긴 trip도 검사한다. 정합성을 확인하려는 목적이라서다.
 - 결과가 없거나, 검사한 뒤에 새 데이터가 적재된(`checked_at < trip.last_ingested_at`) trip을 검사한다. 늦게 복사된 파일이 적재되면 다음 실행에서 자연스럽게 다시 검사한다.
 - 다시 검사하면 같은 행을 고친다(`trip_id` 유니크).
+- microtripPurgeJob이 microtrip을 지운 trip(`microtrip_purged_at`이 있음)은 그 뒤에 다시 적재돼도 다시 검사하지 않는다. 재적재로 일부만 다시 들어오면 결과를 그 일부로 잘못 덮어쓰기 때문이다 (microtrip-purge-spec.md 3장).
 - `last_ingested_at`이 없는 trip(이 컬럼이 생기기 전에 만든 trip)은 결과가 없을 때 한 번만 검사한다. 비교할 기준이 없어 매번 다시 잡히기 때문이다.
 - `checked_at`은 microtrip을 읽기 직전 시각을 밀리초 아래를 잘라 남긴다. 그 뒤에 적재된 데이터는 이번 검사에 들어가지 않았을 수 있으므로 `last_ingested_at`이 더 늦으면 결과를 믿지 않는다.
 
@@ -102,7 +103,7 @@ scoreJob은 아직 지표가 없는 `COMPLETED` trip 중 아래 둘 중 하나�
 
 | 표 | 키 | 내용 |
 | --- | --- | --- |
-| `trip_microtrip_check` | `trip_id` 유니크 | 상태, 기대·전체·서로 다른 시각 개수, 범위 밖·2초 칸 밖 개수, 빈 구간 수, 최대 간격, 검사 시각 |
+| `trip_microtrip_check` | `trip_id` 유니크 | 상태, 기대·전체·서로 다른 시각 개수, 범위 밖·2초 칸 밖 개수, 빈 구간 수, 최대 간격, 검사 시각, microtrip을 지운 시각 |
 
 ## 9. 미정
 
