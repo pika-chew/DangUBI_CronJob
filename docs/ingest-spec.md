@@ -149,16 +149,19 @@ scoreJob이 만드는 테이블(`trip_score_metric`, `driving_event` 등)은 sco
 | 1 | `reconcileStep` | S3와 Swift의 D일 목록을 비교해 Swift에 없는 파일을 재큐잉한다 |
 | 2 | `dailyRequeueWaitStep` | S3와 Swift를 다시 비교해, Swift에 없는 파일이 없어질 때까지 기다린다. `requeue-wait-timeout`(30분)이 지나면 있는 파일로 진행한다. 기다릴 키를 Job 실행 기록에 넘기지 않고 목록을 직접 비교해, 누락이 많은 날에도 메타 테이블에 큰 값을 쓰지 않는다 |
 | 3 | `ingestFileStep` | D일 Swift 파일을 PostgreSQL에 적재한다 |
-| 4 | `scoreMetricStep` → `scoreReportStep` | 적재 후 24시간이 지난 trip의 점수 지표와 차량 리포트·outbox 이벤트를 남긴다 (score-spec.md 8장) |
+| 4 | `microtripCheckStep` | 검사 결과가 없거나 검사 뒤 새로 적재된 `COMPLETED` trip의 microtrip이 2초 간격으로 빠짐없이 들어왔는지 검사한다 (microtrip-check-spec.md) |
+| 5 | `scoreMetricStep` → `scoreReportStep` | 적재 후 24시간이 지났거나 4에서 VERIFIED를 받은 trip의 점수 지표와 차량 리포트·outbox 이벤트를 남긴다 (score-spec.md 8장) |
+| 6 | `microtripPurgeStep` | 점수를 매긴 지 7일이 지난 trip의 microtrip을 지운다 (microtrip-purge-spec.md) |
 
 - 실행 단위(JobInstance)는 `targetDate`와 `run`(같은 날짜의 몇 번째 실행인지)으로 정한다. `run`은 Job이 붙이고, 그 날짜의 마지막 실행 상태로 정한다.
   - 처음 도는 날짜는 `run=1`이다.
   - 마지막 실행이 실패·중단이면 같은 `run`으로 띄워 실패한 Step부터 이어서 처리한다. 프로세스가 죽어 STARTED로 남은 실행도 먼저 FAILED로 정리한 뒤 이어서 처리한다.
   - 마지막 실행이 완료(COMPLETED, ABANDONED)면 `run`을 올려 처음부터 다시 처리한다. 적재는 `idempotencyKey`로, 점수는 아직 지표가 없는 trip만 잡아 중복으로 쌓이지 않는다.
-- 3–4가 실패하면 Job을 멈춘다. 같은 날짜로 다시 띄우면 실패한 Step부터 이어서 처리한다.
+- 3, 5, 6이 실패하면 Job을 멈춘다. 같은 날짜로 다시 띄우면 실패한 Step부터 이어서 처리한다.
+- 4가 실패하면 점수를 앞당기지 못할 뿐 24시간 대기 경로는 그대로라, 5를 그대로 진행하고 Job은 FAILED로 끝난다. 실패한 검사 Step은 ABANDONED가 되어 같은 날짜로 다시 띄워도 다시 돌지 않으므로 `microtripCheckJob`을 따로 돌린다.
 - 1–2가 실패하면(재큐잉 일부 실패, S3 조회 실패 등) 뒤 Step은 그대로 진행해 Swift에 있는 파일을 적재하고, Job은 FAILED로 끝난다. 종료 코드가 0이 아니라 K8s CronJob 실패 알림으로 알 수 있다. 이때 실패한 Step은 ABANDONED가 되어 같은 날짜로 다시 띄워도 다시 돌지 않으므로, 재큐잉은 `reconcileJob`을 `--ubi.batch.reconcile.target-date=D`로 따로 돌린다.
 - 대기 시간 안에 복사되지 않은 파일은 경고 로그에 건수와 앞부분 10개 키가 남는다. 복사된 뒤 `dailyJob`이나 `ingestJob`을 같은 날짜(`--ubi.batch.{daily|ingest}.target-date=D`)로 다시 띄운다. 자동 재검토 Job은 아직 없다.
-- 특정 날짜를 돌릴 때는 `--ubi.batch.daily.target-date=2026-11-20`을 주거나 개별 Job(`reconcileJob`, `ingestJob`, `scoreJob`)을 쓴다. 개별 Job은 수동 재실행용으로 남겨 둔다.
+- 특정 날짜를 돌릴 때는 `--ubi.batch.daily.target-date=2026-11-20`을 주거나 개별 Job(`reconcileJob`, `ingestJob`, `microtripCheckJob`, `scoreJob`, `microtripPurgeJob`)을 쓴다. 개별 Job은 수동 재실행용으로 남겨 둔다.
 - dailyJob과 개별 Job을 같은 시각에 함께 돌리지 않는다. 같은 trip을 동시에 처음 만들면 유니크 충돌로 실패한다(IngestFileWriter TODO).
 
 ### K8s CronJob (GitOps 레포)

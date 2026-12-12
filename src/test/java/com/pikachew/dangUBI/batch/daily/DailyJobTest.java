@@ -5,6 +5,8 @@ import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_JOB_NAM
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_REQUEUE_WAIT_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_TARGET_DATE_PARAM;
 import static com.pikachew.dangUBI.common.consts.IngestStaticValues.INGEST_FILE_STEP_NAME;
+import static com.pikachew.dangUBI.common.consts.MicrotripCheckStaticValues.MICROTRIP_CHECK_STEP_NAME;
+import static com.pikachew.dangUBI.common.consts.MicrotripPurgeStaticValues.MICROTRIP_PURGE_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.ReconcileStaticValues.RECONCILE_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_METRIC_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.ScoreStaticValues.SCORE_REPORT_STEP_NAME;
@@ -13,9 +15,13 @@ import static com.pikachew.dangUBI.domain.trip.model.TripSnapshotFixtures.trip;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
@@ -37,11 +43,15 @@ import org.springframework.batch.test.context.SpringBatchTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import com.pikachew.dangUBI.batch.ingest.dto.ParsedTelemetryFile;
 import com.pikachew.dangUBI.batch.ingest.port.TelemetryFileReader;
+import com.pikachew.dangUBI.batch.microtripcheck.writer.MicrotripCheckWriter;
+import com.pikachew.dangUBI.batch.microtrippurge.writer.MicrotripPurgeWriter;
 import com.pikachew.dangUBI.batch.reconcile.port.ObjectRef;
 import com.pikachew.dangUBI.batch.reconcile.port.RawObjectStore;
 import com.pikachew.dangUBI.batch.reconcile.port.RequeuePublisher;
@@ -49,11 +59,19 @@ import com.pikachew.dangUBI.batch.reconcile.port.SourceObjectStore;
 import com.pikachew.dangUBI.domain.outbox.entity.Outbox;
 import com.pikachew.dangUBI.domain.outbox.entity.OutboxEventType;
 import com.pikachew.dangUBI.domain.outbox.repository.OutboxRepository;
+import com.pikachew.dangUBI.domain.score.entity.ScoreTally;
+import com.pikachew.dangUBI.domain.score.entity.TripScoreMetric;
 import com.pikachew.dangUBI.domain.score.repository.DrivingEventRepository;
 import com.pikachew.dangUBI.domain.score.repository.ScoreSegmentRepository;
 import com.pikachew.dangUBI.domain.score.repository.TripScoreMetricRepository;
 import com.pikachew.dangUBI.domain.score.repository.VehicleScoreReportRepository;
+import com.pikachew.dangUBI.domain.trip.entity.MicrotripCheckStatus;
+import com.pikachew.dangUBI.domain.trip.entity.MicrotripCoverage;
+import com.pikachew.dangUBI.domain.trip.entity.Trip;
+import com.pikachew.dangUBI.domain.trip.entity.TripMicrotrip;
+import com.pikachew.dangUBI.domain.trip.entity.TripMicrotripCheck;
 import com.pikachew.dangUBI.domain.trip.entity.TripStatus;
+import com.pikachew.dangUBI.domain.trip.repository.TripMicrotripCheckRepository;
 import com.pikachew.dangUBI.domain.trip.repository.TripMicrotripRepository;
 import com.pikachew.dangUBI.domain.trip.repository.TripRepository;
 import com.pikachew.dangUBI.infra.swift.TelemetryFileFormatException;
@@ -98,6 +116,18 @@ class DailyJobTest {
 	@Autowired
 	private DrivingEventRepository drivingEventRepository;
 
+	@Autowired
+	private TripMicrotripCheckRepository checkRepository;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
+	@MockitoSpyBean
+	private MicrotripCheckWriter microtripCheckWriter;
+
+	@MockitoSpyBean
+	private MicrotripPurgeWriter microtripPurgeWriter;
+
 	@MockitoBean
 	private SourceObjectStore sourceObjectStore;
 
@@ -126,6 +156,7 @@ class DailyJobTest {
 		outboxRepository.deleteAllInBatch();
 		drivingEventRepository.deleteAllInBatch();
 		metricRepository.deleteAllInBatch();
+		checkRepository.deleteAllInBatch();
 		reportRepository.deleteAllInBatch();
 		segmentRepository.deleteAllInBatch();
 		microtripRepository.deleteAllInBatch();
@@ -148,14 +179,34 @@ class DailyJobTest {
 		assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(execution.getJobParameters().getString(DAILY_TARGET_DATE_PARAM)).isEqualTo("2026-11-10");
 		assertThat(execution.getStepExecutions()).extracting(StepExecution::getStepName).containsExactly(
-				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME);
+				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME,
+				SCORE_REPORT_STEP_NAME, MICROTRIP_PURGE_STEP_NAME);
 		verify(requeuePublisher).publish(objects(FILE_B));
 		assertThat(steps(execution).get(DAILY_REQUEUE_WAIT_STEP_NAME).getWriteCount()).isEqualTo(1);
 		assertThat(tripRepository.findByVehicleIdAndTid("vehicle-001", 354).orElseThrow().getStatus()).isEqualTo(TripStatus.COMPLETED);
+		assertThat(checkRepository.count()).isEqualTo(1);
 		assertThat(metricRepository.count()).isEqualTo(1);
 		assertThat(reportRepository.count()).isEqualTo(1);
 		assertThat(outboxRepository.findAll()).extracting(Outbox::getEventType)
 				.contains(OutboxEventType.VEHICLE_SCORE_REPORTED);
+	}
+
+	@Test
+	void microtrip_검사가_실패해도_점수는_끝내고_Job은_FAILED로_끝난다() throws Exception {
+		given(sourceObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
+		given(rawObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
+		given(telemetryFileReader.listFiles(DATE)).willReturn(List.of(FILE_A));
+		given(telemetryFileReader.read(FILE_A)).willReturn(fileWithCompletedTrip(FILE_A));
+		willThrow(new IllegalStateException("검사 결과 저장 실패")).given(microtripCheckWriter).write(any());
+
+		JobExecution execution = jobOperatorTestUtils.startJob();
+
+		assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
+		assertThat(steps(execution).get(MICROTRIP_CHECK_STEP_NAME).getExitStatus().getExitCode()).isEqualTo(ExitStatus.FAILED.getExitCode());
+		assertThat(steps(execution).get(SCORE_REPORT_STEP_NAME).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+		assertThat(checkRepository.count()).isZero();
+		assertThat(metricRepository.count()).isEqualTo(1);
+		assertThat(reportRepository.count()).isEqualTo(1);
 	}
 
 	@Test
@@ -229,7 +280,8 @@ class DailyJobTest {
 		assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(restarted.getJobInstanceId()).isEqualTo(failed.getJobInstanceId());
 		assertThat(restarted.getStepExecutions()).extracting(StepExecution::getStepName)
-				.containsExactly(INGEST_FILE_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME);
+				.containsExactly(INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME,
+						MICROTRIP_PURGE_STEP_NAME);
 		assertThat(reportRepository.count()).isEqualTo(1);
 	}
 
@@ -250,11 +302,68 @@ class DailyJobTest {
 		assertThat(second.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(2L);
 		assertThat(second.getJobParameters().getString(DAILY_TARGET_DATE_PARAM)).isEqualTo("2026-11-10");
 		assertThat(second.getStepExecutions()).extracting(StepExecution::getStepName).containsExactly(
-				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, SCORE_METRIC_STEP_NAME, SCORE_REPORT_STEP_NAME);
+				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME,
+				SCORE_REPORT_STEP_NAME, MICROTRIP_PURGE_STEP_NAME);
 		assertThat(tripRepository.count()).isEqualTo(1);
 		assertThat(microtripRepository.count()).isEqualTo(1);
 		assertThat(metricRepository.count()).isEqualTo(1);
 		assertThat(reportRepository.count()).isEqualTo(1);
+	}
+
+	@Test
+	void microtrip_삭제가_실패하면_FAILED로_멈추고_다시_띄우면_삭제부터_이어서_처리한다() throws Exception {
+		given(sourceObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
+		given(rawObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
+		given(telemetryFileReader.listFiles(DATE)).willReturn(List.of(FILE_A));
+		given(telemetryFileReader.read(FILE_A)).willReturn(fileWithCompletedTrip(FILE_A));
+		Trip old = givenTripScoredDaysAgo(8);
+		willThrow(new IllegalStateException("DB 연결 끊김")).willCallRealMethod().given(microtripPurgeWriter).write(any());
+
+		JobExecution failed = jobOperatorTestUtils.startJob();
+		JobExecution restarted = jobOperatorTestUtils.startJob();
+
+		assertThat(failed.getStatus()).isEqualTo(BatchStatus.FAILED);
+		assertThat(steps(failed).get(SCORE_REPORT_STEP_NAME).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+		assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+		assertThat(restarted.getJobInstanceId()).isEqualTo(failed.getJobInstanceId());
+		assertThat(restarted.getStepExecutions()).extracting(StepExecution::getStepName).containsExactly(MICROTRIP_PURGE_STEP_NAME);
+		assertThat(microtripRepository.findCollectedAtByTrip(old)).isEmpty();
+		// 오늘 적재한 trip은 방금 점수를 매겨 보관 기간 안이라 남는다
+		assertThat(microtripRepository.count()).isEqualTo(1);
+	}
+
+	/** 검사 결과가 있고 daysAgo일 전에 점수 지표를 만든 trip. microtrip 두 건을 가진다 */
+	private Trip givenTripScoredDaysAgo(int daysAgo) {
+		Instant longAgo = Instant.now().minus(Duration.ofDays(daysAgo + 1L));
+		Trip trip = Trip.builder().vehicleId("vehicle-old").tid(1).build();
+		trip.complete(trip("vehicle-old", 1, "2026-11-01T10:00:00Z", "2026-11-01T10:00:04Z", 1000));
+		trip.recordIngestedAt(longAgo);
+		tripRepository.save(trip);
+		for (int second = 0; second < 4; second += 2) {
+			microtripRepository.save(TripMicrotrip.builder()
+					.trip(trip)
+					.idempotencyKey("old-" + second)
+					.collectedAt(Instant.parse("2026-11-01T10:00:00Z").plusSeconds(second))
+					.speed(60)
+					.eventMask((short) 0)
+					.build());
+		}
+		checkRepository.save(TripMicrotripCheck.builder()
+				.trip(trip)
+				.coverage(MicrotripCoverage.builder().status(MicrotripCheckStatus.VERIFIED).expectedCount(2)
+						.actualCount(2).distinctCount(2).outOfRangeCount(0).offGridCount(0).gapCount(0).maxGapMs(2_000L)
+						.build())
+				.checkedAt(longAgo)
+				.build());
+		TripScoreMetric metric = metricRepository.save(TripScoreMetric.builder()
+				.trip(trip)
+				.vehicleId("vehicle-old")
+				.endedAt(trip.getEndedAt())
+				.tally(ScoreTally.builder().distanceM(1000).build())
+				.build());
+		jdbcTemplate.update("update trip_score_metric set created_at = ? where id = ?",
+				Timestamp.from(Instant.now().minus(Duration.ofDays(daysAgo))), metric.getId());
+		return trip;
 	}
 
 	private void givenTwoFiles() {

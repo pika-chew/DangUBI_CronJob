@@ -236,7 +236,7 @@ scoreJob은 실행할 때마다, 새로 지표를 만든 차량마다 리포트�
 
 | Step | chunk 항목 | 하는 일 |
 | --- | --- | --- |
-| `scoreMetricStep` | trip | 아직 지표가 없는 `COMPLETED` trip마다 microtrip으로 이벤트를 판정해 `trip_score_metric`과 `driving_event`를 만들고, 이벤트가 있는 trip은 outbox에 `TRIP_EVENTS_RECORDED`를 남긴다 |
+| `scoreMetricStep` | trip | 아직 지표가 없고 적재가 끝난 `COMPLETED` trip마다 microtrip으로 이벤트를 판정해 `trip_score_metric`과 `driving_event`를 만들고, 이벤트가 있는 trip은 outbox에 `TRIP_EVENTS_RECORDED`를 남긴다 |
 | `scoreReportStep` | 차량 | 리포트에 담지 않은 지표가 있는 차량(VIN)마다 구간을 닫고(`score_segment`), 리포트와 outbox 이벤트를 남긴다 |
 
 - 처리한 것은 지표·구간·리포트가 채워져 다음 조회에서 빠진다. 실패 뒤 다시 실행하면 남은 것만 처리하고, 이미 만든 구간·리포트를 두 번 만들지 않는다.
@@ -247,6 +247,9 @@ scoreJob은 실행할 때마다, 새로 지표를 만든 차량마다 리포트�
 - **trip이 마지막으로 적재된 뒤 `settle-delay`(24시간)가 지나야 지표를 만든다.** 지표는 한 번 만들면 다시 계산하지 않으므로, ty=3 뒤에 늦게 복사된 microtrip 파일을 같은 날짜로 다시 적재할 시간을 둔다. ingestJob은 새 microtrip이나 ty=3을 받은 trip마다 `trip.last_ingested_at`을 남기고, scoreJob은 이 시각부터 기다린다. 수집 범위 안쪽에 들어온 microtrip도 이 시각을 다시 남기므로 대기 시간을 다시 센다. 이미 저장된 microtrip만 다시 온 경우는 바꾸지 않는다.
   - 그래서 운행이 끝난 뒤 리포트의 오늘 카운트에 들어가기까지 약 하루가 더 걸린다(ingestJob 하루 주기와 합쳐 약 27–51시간).
   - 대기 시간이 지난 뒤에 들어온 microtrip은 반영하지 않는다. 늦게 복사된 파일의 재적재는 적재 다음 날 scoreJob 전에 마친다.
+- **microtrip 검사에서 `VERIFIED`를 받고, 검사한 뒤에 새로 적재된 데이터가 없는(`trip_microtrip_check.checked_at >= trip.last_ingested_at`) trip은 기다리지 않는다** (microtrip-check-spec.md 5장). 2초 칸이 모두 채워져 더 들어올 microtrip이 없기 때문이다. dailyJob이 검사를 score 바로 앞에서 돌아, 이런 trip은 적재된 날 실행에서 점수가 매겨진다(운행 종료 뒤 약 3–27시간).
+  - `MISMATCHED`·`UNVERIFIABLE`이나 검사 결과가 없는 trip은 위의 대기 시간을 그대로 기다린다. 누락이 있어도 점수에서 빼지 않는다.
+  - 이미 지표가 있는 trip은 검사 결과가 나중에 바뀌어도 다시 계산하지 않는다.
 
 ## 9. 설정값
 
@@ -260,7 +263,7 @@ scoreJob은 실행할 때마다, 새로 지표를 만든 차량마다 리포트�
 | `weights` | 120, 90, 200, 100 | 과속, 급가속, 급감속, 급회전 가중치 |
 | `night-rates` | 5장 표 | KST 시간대 → 야간 추가 감점률 |
 | `maneuver-gap` | 4s | 연속 기동 간격 |
-| `settle-delay` | 24h (테스트 프로필은 0s) | trip이 마지막으로 적재된 뒤 지표를 만들기까지 기다리는 시간 |
+| `settle-delay` | 24h (테스트 프로필은 0s) | trip이 마지막으로 적재된 뒤 지표를 만들기까지 기다리는 시간. microtrip 검사에서 VERIFIED를 받은 trip은 기다리지 않는다 |
 | `chunk-size` | 100 | chunk 하나의 trip 수 / 차량 수 |
 
 ## 10. 테이블
