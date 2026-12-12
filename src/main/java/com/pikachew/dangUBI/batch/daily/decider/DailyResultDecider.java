@@ -11,10 +11,10 @@ import org.springframework.batch.core.step.StepExecution;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * dailyJob 흐름의 마지막 판정. 앞에서 실패한 Step(reconcile)이 있으면 FAILED를 돌려 Job을 실패로 끝낸다.
+ * dailyJob 흐름의 마지막 판정. 앞에서 실패한 Step(reconcile, 복사 대기, microtrip 검사)이 있으면 FAILED를 돌려 Job을 실패로 끝낸다.
  * 흐름이 지나쳐 간 실패 Step은 상태가 ABANDONED로 바뀌고 종료 코드만 FAILED로 남으므로 종료 코드로 판단한다.
  *
- * reconcile이 실패해도 적재·점수는 끝까지 실행하지만, 종료 코드가 0이 아니어야 K8s CronJob이 실패로 보고 알림을 받을 수 있다.
+ * 이 Step들이 실패해도 뒤 Step은 끝까지 실행하지만, 종료 코드가 0이 아니어야 K8s CronJob이 실패로 보고 알림을 받을 수 있다.
  */
 @Slf4j
 public class DailyResultDecider implements JobExecutionDecider {
