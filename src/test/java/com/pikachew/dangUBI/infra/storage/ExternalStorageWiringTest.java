@@ -7,10 +7,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
-import com.pikachew.dangUBI.batch.reconcile.port.RequeuePublisher;
 import com.pikachew.dangUBI.batch.reconcile.port.SourceObjectStore;
 import com.pikachew.dangUBI.infra.s3.S3SourceObjectStore;
-import com.pikachew.dangUBI.infra.sqs.SqsRequeuePublisher;
 import com.pikachew.dangUBI.infra.swift.SwiftClient;
 import com.pikachew.dangUBI.infra.swift.SwiftClientImpl;
 
@@ -25,14 +23,10 @@ class ExternalStorageWiringTest {
 	@Autowired
 	private SourceObjectStore sourceObjectStore;
 
-	@Autowired
-	private RequeuePublisher requeuePublisher;
-
 	@Test
 	void 운영_구현체가_주입된다() {
 		assertThat(swiftClient).isInstanceOf(SwiftClientImpl.class);
 		assertThat(sourceObjectStore).isInstanceOf(S3SourceObjectStore.class);
-		assertThat(requeuePublisher).isInstanceOf(SqsRequeuePublisher.class);
 	}
 
 }

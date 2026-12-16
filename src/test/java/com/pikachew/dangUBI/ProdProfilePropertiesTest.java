@@ -15,7 +15,6 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
 import com.pikachew.dangUBI.infra.s3.config.S3Properties;
-import com.pikachew.dangUBI.infra.sqs.config.SqsProperties;
 import com.pikachew.dangUBI.infra.swift.config.SwiftConfig;
 import com.pikachew.dangUBI.infra.swift.config.SwiftProperties;
 
@@ -31,8 +30,6 @@ class ProdProfilePropertiesTest {
 		assertThat(binder.bind("spring.datasource.password", String.class).get()).isEqualTo("ubi-pass");
 		assertThat(binder.bind("ubi.s3", S3Properties.class).get())
 				.isEqualTo(new S3Properties("ubi-source", "ap-northeast-2"));
-		assertThat(binder.bind("ubi.sqs", SqsProperties.class).get())
-				.isEqualTo(new SqsProperties("https://sqs.test/123/q", "ap-northeast-2"));
 		assertThat(binder.bind("ubi.swift", SwiftProperties.class).get())
 				.isEqualTo(new SwiftProperties("https://swift.test:8080", "ubi-raw", "ak", "sk", "us-east-1"));
 	}
@@ -80,7 +77,6 @@ class ProdProfilePropertiesTest {
 		env.put("SPRING_DATASOURCE_PASSWORD", "ubi-pass");
 		env.put("S3_SOURCE_BUCKET", "ubi-source");
 		env.put("AWS_REGION", "ap-northeast-2");
-		env.put("SQS_REQUEUE_QUEUE_URL", "https://sqs.test/123/q");
 		env.put("SWIFT_ENDPOINT", "https://swift.test:8080");
 		env.put("SWIFT_CONTAINER", "ubi-raw");
 		env.put("SWIFT_ACCESS_KEY", "ak");

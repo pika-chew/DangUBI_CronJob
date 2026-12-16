@@ -16,12 +16,14 @@ import org.mockito.ArgumentCaptor;
 import com.pikachew.dangUBI.infra.swift.config.SwiftProperties;
 
 import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 /** 단위 테스트: Swift s3api 구현체. S3Client는 Mock으로 바꾼다. 페이지 넘김은 S3CompatibleBucketTest에서 본다 */
@@ -55,6 +57,17 @@ class SwiftClientImplTest {
 		ArgumentCaptor<GetObjectRequest> request = ArgumentCaptor.forClass(GetObjectRequest.class);
 		verify(s3Client).getObject(request.capture());
 		assertThat(request.getValue().bucket()).isEqualTo("ubi-raw");
+	}
+
+	@Test
+	void 설정한_컨테이너에_객체를_쓴다() {
+		client.upload("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz", 2,
+				() -> new ByteArrayInputStream(new byte[] {1, 2}));
+
+		ArgumentCaptor<PutObjectRequest> request = ArgumentCaptor.forClass(PutObjectRequest.class);
+		verify(s3Client).putObject(request.capture(), any(RequestBody.class));
+		assertThat(request.getValue().bucket()).isEqualTo("ubi-raw");
+		assertThat(request.getValue().key()).isEqualTo("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz");
 	}
 
 }

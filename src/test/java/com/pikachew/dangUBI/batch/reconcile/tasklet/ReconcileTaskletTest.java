@@ -2,36 +2,47 @@ package com.pikachew.dangUBI.batch.reconcile.tasklet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.time.LocalDate;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.batch.core.step.StepContribution;
 import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 import org.springframework.batch.test.MetaDataInstanceFactory;
 
 import com.pikachew.dangUBI.batch.reconcile.port.ObjectRef;
-import com.pikachew.dangUBI.batch.reconcile.port.RequeuePublisher;
+import com.pikachew.dangUBI.batch.reconcile.port.RawObjectStore;
+import com.pikachew.dangUBI.batch.reconcile.port.SourceObjectStore;
 import com.pikachew.dangUBI.common.exception.ErrorStatus;
 import com.pikachew.dangUBI.common.exception.GeneralException;
 
-/** 단위 테스트: 스프링 컨텍스트·DB 없이 가짜 저장소로 Tasklet만 검증한다. */
+/** 단위 테스트: 스프링 컨텍스트·DB 없이 Mock 저장소로 Tasklet만 검증한다. */
 class ReconcileTaskletTest {
 
 	private static final String TARGET_DATE = "2026-11-08";
 
-	private final List<List<ObjectRef>> published = new ArrayList<>();
+	private final SourceObjectStore sourceObjectStore = mock(SourceObjectStore.class);
+	private final RawObjectStore rawObjectStore = mock(RawObjectStore.class);
+	private final ReconcileTasklet tasklet = new ReconcileTasklet(sourceObjectStore, rawObjectStore, TARGET_DATE);
 
 	@Test
-	void Swift에_없는_객체만_재큐잉한다() {
-		ReconcileTasklet tasklet = tasklet(
-				objects("a", "b", "c"),
-				objects("a", "c"),
-				recordingPublisher());
+	void Swift에_없는_객체만_Swift로_복사한다() {
+		given(sourceObjectStore.listObjects(any())).willReturn(objects("a", "b", "c"));
+		given(rawObjectStore.listObjects(any())).willReturn(objects("a", "c"));
 		StepExecution stepExecution = MetaDataInstanceFactory.createStepExecution();
 		StepContribution contribution = stepExecution.createStepContribution();
 
@@ -39,41 +50,66 @@ class ReconcileTaskletTest {
 		stepExecution.apply(contribution);
 
 		assertThat(status).isEqualTo(RepeatStatus.FINISHED);
-		assertThat(published).containsExactly(objects("b"));
+		verify(rawObjectStore).write(eq(object("b")), any());
+		verify(rawObjectStore, never()).write(eq(object("a")), any());
+		verify(rawObjectStore, never()).write(eq(object("c")), any());
 		assertThat(stepExecution.getFilterCount()).isEqualTo(2);
 		assertThat(stepExecution.getWriteCount()).isEqualTo(1);
 	}
 
 	@Test
-	void 누락이_없으면_재큐잉을_호출하지_않는다() {
-		ReconcileTasklet tasklet = tasklet(objects("a", "b"), objects("a", "b"), recordingPublisher());
-		StepContribution contribution = MetaDataInstanceFactory.createStepExecution().createStepContribution();
+	void 복사할_내용은_S3에서_같은_키로_연다() throws Exception {
+		given(sourceObjectStore.listObjects(any())).willReturn(objects("b"));
+		given(rawObjectStore.listObjects(any())).willReturn(objects());
+		InputStream content = new ByteArrayInputStream(new byte[] {1});
+		given(sourceObjectStore.open("b")).willReturn(content);
 
-		tasklet.execute(contribution, null);
+		tasklet.execute(MetaDataInstanceFactory.createStepExecution().createStepContribution(), null);
 
-		assertThat(published).isEmpty();
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<Supplier<InputStream>> opener = ArgumentCaptor.forClass(Supplier.class);
+		verify(rawObjectStore).write(eq(object("b")), opener.capture());
+		assertThat(opener.getValue().get()).isSameAs(content);
+	}
+
+	@Test
+	void 누락이_없으면_복사하지_않는다() {
+		given(sourceObjectStore.listObjects(any())).willReturn(objects("a", "b"));
+		given(rawObjectStore.listObjects(any())).willReturn(objects("a", "b"));
+
+		tasklet.execute(MetaDataInstanceFactory.createStepExecution().createStepContribution(), null);
+
+		verify(rawObjectStore, never()).write(any(), any());
 	}
 
 	@Test
 	void Swift에만_있는_객체는_무시한다() {
-		ReconcileTasklet tasklet = tasklet(objects("a"), objects("a", "extra"), recordingPublisher());
-		StepContribution contribution = MetaDataInstanceFactory.createStepExecution().createStepContribution();
+		given(sourceObjectStore.listObjects(any())).willReturn(objects("a"));
+		given(rawObjectStore.listObjects(any())).willReturn(objects("a", "extra"));
 
-		tasklet.execute(contribution, null);
+		tasklet.execute(MetaDataInstanceFactory.createStepExecution().createStepContribution(), null);
 
-		assertThat(published).isEmpty();
+		verify(rawObjectStore, never()).write(any(), any());
 	}
 
 	@Test
-	void 재큐잉_건수가_누락_건수와_다르면_실패한다() {
-		RequeuePublisher partialPublisher = missing -> missing.size() - 1;
-		ReconcileTasklet tasklet = tasklet(objects("a", "b", "c"), objects("a"), partialPublisher);
-		StepContribution contribution = MetaDataInstanceFactory.createStepExecution().createStepContribution();
+	void 한_객체_복사가_실패해도_나머지를_복사한_뒤_실패한다() {
+		given(sourceObjectStore.listObjects(any())).willReturn(objects("a", "b", "c"));
+		given(rawObjectStore.listObjects(any())).willReturn(objects());
+		willThrow(new IllegalStateException("Swift 503")).given(rawObjectStore).write(eq(object("a")), any());
+		StepExecution stepExecution = MetaDataInstanceFactory.createStepExecution();
+		StepContribution contribution = stepExecution.createStepContribution();
 
 		assertThatThrownBy(() -> tasklet.execute(contribution, null))
 				.isInstanceOf(GeneralException.class)
 				.extracting(e -> ((GeneralException) e).getCode())
-				.isEqualTo(ErrorStatus.RECONCILE_REQUEUE_INCOMPLETE);
+				.isEqualTo(ErrorStatus.RECONCILE_COPY_INCOMPLETE);
+		stepExecution.apply(contribution);
+
+		verify(rawObjectStore).write(eq(object("b")), any());
+		verify(rawObjectStore).write(eq(object("c")), any());
+		assertThat(stepExecution.getWriteCount()).isEqualTo(2);
+		assertThat(stepExecution.getProcessSkipCount()).isEqualTo(1);
 	}
 
 	@Test
@@ -85,39 +121,18 @@ class ReconcileTaskletTest {
 
 	@Test
 	void 저장소에는_targetDate를_그대로_넘긴다() {
-		Map<String, LocalDate> requestedDates = new java.util.HashMap<>();
-		ReconcileTasklet tasklet = new ReconcileTasklet(
-				date -> {
-					requestedDates.put("s3", date);
-					return objects();
-				},
-				date -> {
-					requestedDates.put("swift", date);
-					return objects();
-				},
-				recordingPublisher(),
-				TARGET_DATE);
-
 		tasklet.execute(MetaDataInstanceFactory.createStepExecution().createStepContribution(), null);
 
-		assertThat(requestedDates).containsEntry("s3", LocalDate.parse(TARGET_DATE))
-				.containsEntry("swift", LocalDate.parse(TARGET_DATE));
+		verify(sourceObjectStore).listObjects(LocalDate.parse(TARGET_DATE));
+		verify(rawObjectStore).listObjects(LocalDate.parse(TARGET_DATE));
 	}
 
-	private ReconcileTasklet tasklet(List<ObjectRef> sourceObjects, List<ObjectRef> rawObjects,
-			RequeuePublisher publisher) {
-		return new ReconcileTasklet(date -> sourceObjects, date -> rawObjects, publisher, TARGET_DATE);
-	}
-
-	private RequeuePublisher recordingPublisher() {
-		return missing -> {
-			published.add(List.copyOf(missing));
-			return missing.size();
-		};
+	private static ObjectRef object(String key) {
+		return new ObjectRef(key, 1L);
 	}
 
 	private static List<ObjectRef> objects(String... keys) {
-		return java.util.Arrays.stream(keys).map(key -> new ObjectRef(key, 1L)).toList();
+		return Arrays.stream(keys).map(ReconcileTaskletTest::object).toList();
 	}
 
 }

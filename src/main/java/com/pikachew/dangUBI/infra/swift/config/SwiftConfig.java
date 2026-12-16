@@ -11,6 +11,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.util.Assert;
 
+import com.pikachew.dangUBI.infra.storage.ObjectStorageRetry;
+
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
@@ -40,6 +42,7 @@ public class SwiftConfig {
 						AwsBasicCredentials.create(properties.accessKey(), properties.secretKey())))
 				.requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
 				.responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
+				.overrideConfiguration(o -> o.retryStrategy(ObjectStorageRetry.strategy()))
 				.build();
 	}
 

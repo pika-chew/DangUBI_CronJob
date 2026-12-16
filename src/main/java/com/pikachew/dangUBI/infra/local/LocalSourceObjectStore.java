@@ -3,6 +3,7 @@ package com.pikachew.dangUBI.infra.local;
 import static com.pikachew.dangUBI.common.consts.LocalStorageStaticValues.LOCAL_STORAGE_S3_DIR;
 import static com.pikachew.dangUBI.common.consts.ProfileStaticValues.LOCAL_PROFILE;
 
+import java.io.InputStream;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -34,6 +35,11 @@ public class LocalSourceObjectStore implements SourceObjectStore {
 				.filter(object -> TelemetryObjectKeys.isTelemetryFile(object.key(), targetDate))
 				.map(object -> new ObjectRef(object.key(), object.size()))
 				.toList();
+	}
+
+	@Override
+	public InputStream open(String key) {
+		return directory.open(key);
 	}
 
 }

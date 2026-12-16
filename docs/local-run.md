@@ -1,12 +1,11 @@
 # 로컬 실행 (local 프로필)
 
-S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local 프로필에서는 외부 연동 구현체 대신 로컬 디렉터리를 읽는 구현체가 주입된다.
+S3·Swift 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local 프로필에서는 외부 연동 구현체 대신 로컬 디렉터리를 읽고 쓰는 구현체가 주입된다.
 
 | 포트 | 운영 구현체 | local 프로필 구현체 | 하는 일 |
 | --- | --- | --- | --- |
-| `SwiftClient` | `SwiftClientImpl` | `LocalSwiftClient` | `{root}/swift` 아래 파일을 Swift 객체로 읽는다 |
+| `SwiftClient` | `SwiftClientImpl` | `LocalSwiftClient` | `{root}/swift` 아래 파일을 Swift 객체로 읽고 쓴다. reconcile이 빠진 파일을 여기에 복사한다 |
 | `SourceObjectStore` | `S3SourceObjectStore` | `LocalSourceObjectStore` | `{root}/s3` 아래 파일을 S3 원본 객체로 읽는다 |
-| `RequeuePublisher` | `SqsRequeuePublisher` | `LocalRequeuePublisher` | 누락 객체를 로그로만 남긴다. 수집 워커가 없으므로 파일을 옮기지 않는다 |
 
 키 규칙(`TelemetryObjectKeys`)과 gz·JSONL 해석(`TelemetryJsonlParser`)은 운영과 같은 코드를 쓴다.
 
@@ -32,7 +31,7 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
    docker compose up -d
    ```
 
-2. 샘플 수집 파일을 만든다. 2026-11-08 하루치가 `s3/`와 `swift/`에 만들어진다.
+2. 샘플 수집 파일을 만든다. 2026-11-08 하루치가 `s3/`와 `swift/`에 만들어진다. sample-c는 `s3/`에만 있다.
 
    ```bash
    scripts/make-local-sample.sh
@@ -44,7 +43,8 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
    ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=reconcileJob --ubi.batch.reconcile.target-date=2026-11-08'
    ```
 
-   기대 로그: `S3 3건, Swift 2건, 누락 1건`, `[local] 재큐잉 대상: firehose/processed/year=2026/month=11/day=08/hour=14/sample-c.jsonl.gz`
+   기대 로그: `S3 3건, Swift 2건, 누락 1건`, `Swift로 1건 복사`
+   기대 파일: `swift/firehose/processed/year=2026/month=11/day=08/hour=14/sample-c.jsonl.gz`가 생긴다
 
 4. ingestJob을 실행한다.
 
@@ -52,17 +52,16 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
    ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=ingestJob --ubi.batch.ingest.target-date=2026-11-08'
    ```
 
-   기대 로그: `파일 2개, microtrip 저장 3건·중복 0건, trip 종료 1건, 새 trip 1건, 건너뛴 줄 1줄`
-   기대 데이터: `trip`에 vehicle-001 tid 1이 `COMPLETED`, `trip_microtrip` 3행
+   기대 로그: `파일 3개, microtrip 저장 5건·중복 0건, trip 종료 2건, 새 trip 2건, 건너뛴 줄 1줄`
+   기대 데이터: `trip`에 vehicle-001 tid 1과 vehicle-002 tid 7이 `COMPLETED`, `trip_microtrip` 5행
 
-5. scoreJob을 실행한다. 샘플은 15km뿐이라 테스트 기준(구간 50km)으로도 구간이 닫히지 않는다.
+5. scoreJob을 실행한다. 샘플은 15km·32km뿐이라 테스트 기준(구간 50km)으로도 구간이 닫히지 않는다.
 
    ```bash
    ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=scoreJob --ubi.batch.score.basis=test'
    ```
 
-   기대 로그: `score metric chunk: trip 지표 1건, 운전 이벤트 3건, outbox 1건 저장`, `score report chunk: 차량 1대, 닫은 구간 0개, 리포트 1건`
-   기대 데이터: `trip_score_metric` 1행(급가속 1회, 급회전 2회), `driving_event` 3행(`ACCEL` 1, `TURN` 2), `vehicle_score_report` 1행(`score` NULL), `outbox`에 `TRIP_EVENTS_RECORDED`·`VEHICLE_SCORE_REPORTED` 각 1행
+   기대 데이터: `trip_score_metric` 2행(vehicle-001 급가속 1회·급회전 2회, vehicle-002 급가속 1회), `driving_event` 4행(`ACCEL` 2, `TURN` 2), `vehicle_score_report` 2행(`score` NULL), `outbox`에 `TRIP_EVENTS_RECORDED`·`VEHICLE_SCORE_REPORTED` 각 2행
 
    scoreJob은 파라미터 없이 매번 새 실행을 만든다. 다시 실행해도 새로 종료된 trip이 없으면 아무것도 만들지 않는다.
 
@@ -70,16 +69,16 @@ S3·Swift·SQS 없이 reconcileJob과 ingestJob을 로컬에서 돌린다. local
 
 ## 하루 파이프라인 (dailyJob)
 
-운영에서는 매일 KST 03:00에 `dailyJob`이 어제(KST) 하루치를 reconcile → 복사 대기 → ingest → score 순서로 처리한다 (ingest-spec.md 8장). 로컬에서는 날짜를 지정해 돌린다.
+운영에서는 매일 KST 03:00에 `dailyJob`이 어제(KST) 하루치를 reconcile → ingest → score 순서로 처리한다 (ingest-spec.md 8장). 로컬에서는 날짜를 지정해 돌린다.
 
 ```bash
 scripts/make-local-sample.sh
 ./gradlew bootRun --args='--spring.profiles.active=local --spring.batch.job.name=dailyJob --ubi.batch.daily.target-date=2026-11-08 --ubi.batch.score.basis=test --ubi.batch.score.settle-delay=0s'
 ```
 
-- 로컬 프로필은 복사 대기를 10초로 줄여 둔다. 수집 워커가 없어 재큐잉한 sample-c는 복사되지 않으므로, 10초 뒤 경고를 남기고 있는 파일로 적재한다.
+- reconcile이 sample-c를 `swift/`로 복사한 뒤 적재하므로 세 파일이 모두 적재된다.
 - `settle-delay=0s`를 주지 않으면 방금 적재한 trip은 24시간 뒤 실행까지 점수를 매기지 않는다.
-- 기대 로그: `S3 3건, Swift 2건, 누락 1건` → `1건이 복사되지 않아 있는 파일로 적재를 진행함` → `ingest chunk: …` → `score report chunk: 차량 1대, …`
+- 기대 로그: `S3 3건, Swift 2건, 누락 1건` → `Swift로 1건 복사` → `ingest chunk: 파일 3개, …` → `score report chunk: 차량 2대, …`
 - 같은 날짜로 다시 띄우면 완료된 날짜라 `run`이 올라가 처음부터 다시 처리한다. 같은 레코드는 걸러지고 새로 종료된 trip이 없어 리포트는 더 생기지 않는다. 처음부터 보려면 DB를 비운다.
 
 ## 점수 시연 (더미 데이터)

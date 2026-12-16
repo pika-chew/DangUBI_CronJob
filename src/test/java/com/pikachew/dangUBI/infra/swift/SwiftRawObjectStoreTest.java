@@ -3,9 +3,13 @@ package com.pikachew.dangUBI.infra.swift;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
@@ -27,6 +31,15 @@ class SwiftRawObjectStoreTest {
 		List<ObjectRef> objects = store.listObjects(LocalDate.parse("2026-11-08"));
 
 		assertThat(objects).containsExactly(new ObjectRef("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz", 120));
+	}
+
+	@Test
+	void 같은_키와_크기로_Swift에_쓴다() {
+		Supplier<InputStream> content = () -> new ByteArrayInputStream(new byte[] {1, 2});
+
+		store.write(new ObjectRef("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz", 2), content);
+
+		verify(swiftClient).upload("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz", 2, content);
 	}
 
 }

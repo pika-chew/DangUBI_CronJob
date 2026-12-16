@@ -3,6 +3,7 @@ package com.pikachew.dangUBI.infra.s3;
 import static com.pikachew.dangUBI.common.consts.ObjectStorageStaticValues.S3_SOURCE_CLIENT_BEAN;
 import static com.pikachew.dangUBI.common.consts.ProfileStaticValues.NOT_LOCAL_PROFILE;
 
+import java.io.InputStream;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -35,6 +36,11 @@ public class S3SourceObjectStore implements SourceObjectStore {
 				.filter(object -> TelemetryObjectKeys.isTelemetryFile(object.key(), targetDate))
 				.map(object -> new ObjectRef(object.key(), object.size()))
 				.toList();
+	}
+
+	@Override
+	public InputStream open(String key) {
+		return bucket.open(key);
 	}
 
 }
