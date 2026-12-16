@@ -6,7 +6,9 @@ import static com.pikachew.dangUBI.common.consts.ReconcileStaticValues.RECONCILE
 import static com.pikachew.dangUBI.common.consts.ReconcileStaticValues.RECONCILE_STEP_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -31,7 +33,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.pikachew.dangUBI.batch.reconcile.port.ObjectRef;
 import com.pikachew.dangUBI.batch.reconcile.port.RawObjectStore;
-import com.pikachew.dangUBI.batch.reconcile.port.RequeuePublisher;
 import com.pikachew.dangUBI.batch.reconcile.port.SourceObjectStore;
 
 /**
@@ -57,9 +58,6 @@ class ReconcileJobTest {
 	@MockitoBean
 	private RawObjectStore rawObjectStore;
 
-	@MockitoBean
-	private RequeuePublisher requeuePublisher;
-
 	@Autowired
 	@Qualifier(RECONCILE_JOB_NAME)
 	private Job reconcileJob;
@@ -76,17 +74,17 @@ class ReconcileJobTest {
 	}
 
 	@Test
-	void 누락_객체를_재큐잉하고_COMPLETED로_끝난다() throws Exception {
+	void 누락_객체를_Swift로_복사하고_COMPLETED로_끝난다() throws Exception {
 		given(sourceObjectStore.listObjects(TARGET_DATE)).willReturn(objects("a", "b", "c"));
 		given(rawObjectStore.listObjects(TARGET_DATE)).willReturn(objects("a"));
-		given(requeuePublisher.publish(any())).willAnswer(invocation -> invocation.<List<?>>getArgument(0).size());
 
 		JobExecution execution = jobOperatorTestUtils.startJob();
 
 		assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(execution.getJobParameters().getString(BATCH_TARGET_DATE_PARAM)).isEqualTo("2026-11-08");
 		assertThat(execution.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(1L);
-		verify(requeuePublisher).publish(objects("b", "c"));
+		verify(rawObjectStore).write(eq(object("b")), any());
+		verify(rawObjectStore).write(eq(object("c")), any());
 		StepExecution step = execution.getStepExecutions().iterator().next();
 		assertThat(step.getStepName()).isEqualTo(RECONCILE_STEP_NAME);
 		assertThat(step.getFilterCount()).isEqualTo(1);
@@ -104,10 +102,26 @@ class ReconcileJobTest {
 	}
 
 	@Test
+	void 일부_객체를_복사하지_못하면_FAILED로_끝나고_다시_띄우면_남은_객체만_복사한다() throws Exception {
+		given(sourceObjectStore.listObjects(TARGET_DATE)).willReturn(objects("a", "b"));
+		given(rawObjectStore.listObjects(TARGET_DATE)).willReturn(objects(), objects("a"));
+		willThrow(new IllegalStateException("Swift 503")).willDoNothing()
+				.given(rawObjectStore).write(eq(object("b")), any());
+
+		JobExecution failed = jobOperatorTestUtils.startJob();
+		JobExecution restarted = jobOperatorTestUtils.startJob();
+
+		assertThat(failed.getStatus()).isEqualTo(BatchStatus.FAILED);
+		assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+		assertThat(restarted.getJobInstanceId()).isEqualTo(failed.getJobInstanceId());
+		verify(rawObjectStore, times(1)).write(eq(object("a")), any());
+		verify(rawObjectStore, times(2)).write(eq(object("b")), any());
+	}
+
+	@Test
 	void 완료된_날짜를_다시_띄우면_새_실행으로_다시_비교한다() throws Exception {
 		given(sourceObjectStore.listObjects(TARGET_DATE)).willReturn(objects("a", "b"));
 		given(rawObjectStore.listObjects(TARGET_DATE)).willReturn(objects("a"));
-		given(requeuePublisher.publish(any())).willAnswer(invocation -> invocation.<List<?>>getArgument(0).size());
 
 		JobExecution first = jobOperatorTestUtils.startJob();
 		JobExecution second = jobOperatorTestUtils.startJob();
@@ -115,7 +129,7 @@ class ReconcileJobTest {
 		assertThat(second.getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(second.getJobInstanceId()).isNotEqualTo(first.getJobInstanceId());
 		assertThat(second.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(2L);
-		verify(requeuePublisher, times(2)).publish(objects("b"));
+		verify(rawObjectStore, times(2)).write(eq(object("b")), any());
 	}
 
 	@Test
@@ -134,8 +148,12 @@ class ReconcileJobTest {
 		assertThat(restarted.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(1L);
 	}
 
+	private static ObjectRef object(String key) {
+		return new ObjectRef(key, 1L);
+	}
+
 	private static List<ObjectRef> objects(String... keys) {
-		return java.util.Arrays.stream(keys).map(key -> new ObjectRef(key, 1L)).toList();
+		return java.util.Arrays.stream(keys).map(ReconcileJobTest::object).toList();
 	}
 
 }

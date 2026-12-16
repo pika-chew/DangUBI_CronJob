@@ -14,6 +14,7 @@ import static com.pikachew.dangUBI.domain.trip.model.TripSnapshotFixtures.microt
 import static com.pikachew.dangUBI.domain.trip.model.TripSnapshotFixtures.trip;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
@@ -54,7 +55,6 @@ import com.pikachew.dangUBI.batch.microtripcheck.writer.MicrotripCheckWriter;
 import com.pikachew.dangUBI.batch.microtrippurge.writer.MicrotripPurgeWriter;
 import com.pikachew.dangUBI.batch.reconcile.port.ObjectRef;
 import com.pikachew.dangUBI.batch.reconcile.port.RawObjectStore;
-import com.pikachew.dangUBI.batch.reconcile.port.RequeuePublisher;
 import com.pikachew.dangUBI.batch.reconcile.port.SourceObjectStore;
 import com.pikachew.dangUBI.domain.outbox.entity.Outbox;
 import com.pikachew.dangUBI.domain.outbox.entity.OutboxEventType;
@@ -77,7 +77,7 @@ import com.pikachew.dangUBI.domain.trip.repository.TripRepository;
 import com.pikachew.dangUBI.infra.swift.TelemetryFileFormatException;
 
 /**
- * Job 통합 테스트: H2 위에서 dailyJob 전체를 실행한다. S3·Swift·SQS(포트)는 Mock으로 바꾼다.
+ * Job 통합 테스트: H2 위에서 dailyJob 전체를 실행한다. S3·Swift(포트)는 Mock으로 바꾼다.
  * targetDate는 --ubi.batch.daily.target-date로 고정한다. 테스트 프로필은 복사 대기 300ms, 점수 대기 0초다.
  */
 @SpringBatchTest
@@ -135,9 +135,6 @@ class DailyJobTest {
 	private RawObjectStore rawObjectStore;
 
 	@MockitoBean
-	private RequeuePublisher requeuePublisher;
-
-	@MockitoBean
 	private TelemetryFileReader telemetryFileReader;
 
 	@Autowired
@@ -164,14 +161,12 @@ class DailyJobTest {
 	}
 
 	@Test
-	void 누락_파일을_재큐잉하고_복사를_기다린_뒤_적재와_점수까지_끝낸다() throws Exception {
+	void 누락_파일을_Swift로_복사한_뒤_적재와_점수까지_끝낸다() throws Exception {
 		given(sourceObjectStore.listObjects(DATE)).willReturn(objects(FILE_A, FILE_B));
-		// reconcile과 대기 시작 때는 B가 없고, 기다리는 동안 수집 워커가 B를 복사한다
+		// reconcile 때는 B가 없고, reconcile이 B를 복사한 뒤에는 있다
 		given(rawObjectStore.listObjects(DATE))
 				.willReturn(objects(FILE_A))
-				.willReturn(objects(FILE_A))
 				.willReturn(objects(FILE_A, FILE_B));
-		given(requeuePublisher.publish(any())).willAnswer(invocation -> invocation.<List<?>>getArgument(0).size());
 		givenTwoFiles();
 
 		JobExecution execution = jobOperatorTestUtils.startJob();
@@ -181,8 +176,8 @@ class DailyJobTest {
 		assertThat(execution.getStepExecutions()).extracting(StepExecution::getStepName).containsExactly(
 				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME,
 				SCORE_REPORT_STEP_NAME, MICROTRIP_PURGE_STEP_NAME);
-		verify(requeuePublisher).publish(objects(FILE_B));
-		assertThat(steps(execution).get(DAILY_REQUEUE_WAIT_STEP_NAME).getWriteCount()).isEqualTo(1);
+		verify(rawObjectStore).write(eq(new ObjectRef(FILE_B, 1L)), any());
+		assertThat(steps(execution).get(RECONCILE_STEP_NAME).getWriteCount()).isEqualTo(1);
 		assertThat(tripRepository.findByVehicleIdAndTid("vehicle-001", 354).orElseThrow().getStatus()).isEqualTo(TripStatus.COMPLETED);
 		assertThat(checkRepository.count()).isEqualTo(1);
 		assertThat(metricRepository.count()).isEqualTo(1);
@@ -213,8 +208,8 @@ class DailyJobTest {
 	void reconcile이_실패해도_적재와_점수는_끝내고_Job은_FAILED로_끝난다() throws Exception {
 		given(sourceObjectStore.listObjects(DATE)).willReturn(objects(FILE_A, FILE_B));
 		given(rawObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
-		// 재큐잉이 하나도 들어가지 않아 reconcileStep이 실패하고, 복사도 되지 않아 대기는 제한 시간으로 끝난다
-		given(requeuePublisher.publish(any())).willReturn(0);
+		// 복사가 실패해 reconcileStep이 실패하고, Swift에 B가 없어 대기는 제한 시간으로 끝난다
+		willThrow(new IllegalStateException("Swift 503")).given(rawObjectStore).write(any(), any());
 		given(telemetryFileReader.listFiles(DATE)).willReturn(List.of(FILE_A));
 		given(telemetryFileReader.read(FILE_A)).willReturn(fileWithCompletedTrip(FILE_A));
 
