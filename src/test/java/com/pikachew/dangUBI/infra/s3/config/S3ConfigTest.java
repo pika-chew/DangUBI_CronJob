@@ -1,5 +1,6 @@
 package com.pikachew.dangUBI.infra.s3.config;
 
+import static com.pikachew.dangUBI.common.consts.ObjectStorageStaticValues.OBJECT_STORAGE_RETRY_MAX_ATTEMPTS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -26,6 +27,14 @@ class S3ConfigTest {
 		assertThatThrownBy(() -> config.sourceS3Client(new S3Properties("", "ap-northeast-2")))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("S3_SOURCE_BUCKET");
+	}
+
+	@Test
+	void 네트워크가_잠깐_끊겨도_버티도록_재시도_횟수를_늘린다() {
+		try (S3Client client = config.sourceS3Client(new S3Properties("ubi-source", "ap-northeast-2"))) {
+			assertThat(client.serviceClientConfiguration().overrideConfiguration().retryStrategy())
+					.hasValueSatisfying(strategy -> assertThat(strategy.maxAttempts()).isEqualTo(OBJECT_STORAGE_RETRY_MAX_ATTEMPTS));
+		}
 	}
 
 }

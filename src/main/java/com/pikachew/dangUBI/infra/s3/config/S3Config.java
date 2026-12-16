@@ -9,6 +9,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.util.Assert;
 
+import com.pikachew.dangUBI.infra.storage.ObjectStorageRetry;
+
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 
@@ -24,6 +26,7 @@ public class S3Config {
 		Assert.hasText(properties.region(), "ubi.s3.region(AWS_REGION)이 비어 있습니다");
 		return S3Client.builder()
 				.region(Region.of(properties.region()))
+				.overrideConfiguration(o -> o.retryStrategy(ObjectStorageRetry.strategy()))
 				.build();
 	}
 
