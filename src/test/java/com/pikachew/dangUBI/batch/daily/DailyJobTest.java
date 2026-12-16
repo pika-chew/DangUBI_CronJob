@@ -2,7 +2,6 @@ package com.pikachew.dangUBI.batch.daily;
 
 import static com.pikachew.dangUBI.common.consts.BatchStaticValues.BATCH_RUN_PARAM;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_JOB_NAME;
-import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_REQUEUE_WAIT_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.DailyStaticValues.DAILY_TARGET_DATE_PARAM;
 import static com.pikachew.dangUBI.common.consts.IngestStaticValues.INGEST_FILE_STEP_NAME;
 import static com.pikachew.dangUBI.common.consts.MicrotripCheckStaticValues.MICROTRIP_CHECK_STEP_NAME;
@@ -78,7 +77,7 @@ import com.pikachew.dangUBI.infra.swift.TelemetryFileFormatException;
 
 /**
  * Job 통합 테스트: H2 위에서 dailyJob 전체를 실행한다. S3·Swift(포트)는 Mock으로 바꾼다.
- * targetDate는 --ubi.batch.daily.target-date로 고정한다. 테스트 프로필은 복사 대기 300ms, 점수 대기 0초다.
+ * targetDate는 --ubi.batch.daily.target-date로 고정한다. 테스트 프로필은 점수 대기 0초다.
  */
 @SpringBatchTest
 @SpringBootTest(properties = "ubi.batch.daily.target-date=2026-11-10")
@@ -163,10 +162,7 @@ class DailyJobTest {
 	@Test
 	void 누락_파일을_Swift로_복사한_뒤_적재와_점수까지_끝낸다() throws Exception {
 		given(sourceObjectStore.listObjects(DATE)).willReturn(objects(FILE_A, FILE_B));
-		// reconcile 때는 B가 없고, reconcile이 B를 복사한 뒤에는 있다
-		given(rawObjectStore.listObjects(DATE))
-				.willReturn(objects(FILE_A))
-				.willReturn(objects(FILE_A, FILE_B));
+		given(rawObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
 		givenTwoFiles();
 
 		JobExecution execution = jobOperatorTestUtils.startJob();
@@ -174,7 +170,7 @@ class DailyJobTest {
 		assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(execution.getJobParameters().getString(DAILY_TARGET_DATE_PARAM)).isEqualTo("2026-11-10");
 		assertThat(execution.getStepExecutions()).extracting(StepExecution::getStepName).containsExactly(
-				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME,
+				RECONCILE_STEP_NAME, INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME,
 				SCORE_REPORT_STEP_NAME, MICROTRIP_PURGE_STEP_NAME);
 		verify(rawObjectStore).write(eq(new ObjectRef(FILE_B, 1L)), any());
 		assertThat(steps(execution).get(RECONCILE_STEP_NAME).getWriteCount()).isEqualTo(1);
@@ -208,7 +204,7 @@ class DailyJobTest {
 	void reconcile이_실패해도_적재와_점수는_끝내고_Job은_FAILED로_끝난다() throws Exception {
 		given(sourceObjectStore.listObjects(DATE)).willReturn(objects(FILE_A, FILE_B));
 		given(rawObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
-		// 복사가 실패해 reconcileStep이 실패하고, Swift에 B가 없어 대기는 제한 시간으로 끝난다
+		// 복사가 실패해 reconcileStep이 실패해도 Swift에 있는 A는 적재한다
 		willThrow(new IllegalStateException("Swift 503")).given(rawObjectStore).write(any(), any());
 		given(telemetryFileReader.listFiles(DATE)).willReturn(List.of(FILE_A));
 		given(telemetryFileReader.read(FILE_A)).willReturn(fileWithCompletedTrip(FILE_A));
@@ -219,15 +215,14 @@ class DailyJobTest {
 		// 흐름이 지나쳐 간 실패 Step은 ABANDONED가 되어 같은 날짜로 다시 띄워도 다시 돌지 않는다. 종료 코드는 FAILED로 남는다
 		assertThat(steps(execution).get(RECONCILE_STEP_NAME).getStatus()).isEqualTo(BatchStatus.ABANDONED);
 		assertThat(steps(execution).get(RECONCILE_STEP_NAME).getExitStatus().getExitCode()).isEqualTo(ExitStatus.FAILED.getExitCode());
-		assertThat(steps(execution).get(DAILY_REQUEUE_WAIT_STEP_NAME).getFilterCount()).isEqualTo(1);
 		assertThat(steps(execution).get(INGEST_FILE_STEP_NAME).getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(steps(execution).get(SCORE_REPORT_STEP_NAME).getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(reportRepository.count()).isEqualTo(1);
 	}
 
 	@Test
-	void S3_조회가_실패해도_대기를_지나_적재와_점수는_끝내고_Job은_FAILED로_끝난다() throws Exception {
-		// S3만 장애: reconcile과 복사 대기는 실패하지만 Swift에 있는 파일은 적재한다
+	void S3_조회가_실패해도_적재와_점수는_끝내고_Job은_FAILED로_끝난다() throws Exception {
+		// S3만 장애: reconcile은 실패하지만 Swift에 있는 파일은 적재한다
 		given(sourceObjectStore.listObjects(DATE)).willThrow(new IllegalStateException("S3 접속 실패"));
 		given(rawObjectStore.listObjects(DATE)).willReturn(objects(FILE_A));
 		given(telemetryFileReader.listFiles(DATE)).willReturn(List.of(FILE_A));
@@ -237,7 +232,6 @@ class DailyJobTest {
 
 		assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
 		assertThat(steps(execution).get(RECONCILE_STEP_NAME).getExitStatus().getExitCode()).isEqualTo(ExitStatus.FAILED.getExitCode());
-		assertThat(steps(execution).get(DAILY_REQUEUE_WAIT_STEP_NAME).getExitStatus().getExitCode()).isEqualTo(ExitStatus.FAILED.getExitCode());
 		assertThat(steps(execution).get(INGEST_FILE_STEP_NAME).getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(steps(execution).get(SCORE_REPORT_STEP_NAME).getStatus()).isEqualTo(BatchStatus.COMPLETED);
 		assertThat(reportRepository.count()).isEqualTo(1);
@@ -255,7 +249,7 @@ class DailyJobTest {
 
 		assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
 		assertThat(execution.getStepExecutions()).extracting(StepExecution::getStepName)
-				.containsExactly(RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME);
+				.containsExactly(RECONCILE_STEP_NAME, INGEST_FILE_STEP_NAME);
 		assertThat(metricRepository.count()).isZero();
 	}
 
@@ -297,7 +291,7 @@ class DailyJobTest {
 		assertThat(second.getJobParameters().getLong(BATCH_RUN_PARAM)).isEqualTo(2L);
 		assertThat(second.getJobParameters().getString(DAILY_TARGET_DATE_PARAM)).isEqualTo("2026-11-10");
 		assertThat(second.getStepExecutions()).extracting(StepExecution::getStepName).containsExactly(
-				RECONCILE_STEP_NAME, DAILY_REQUEUE_WAIT_STEP_NAME, INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME,
+				RECONCILE_STEP_NAME, INGEST_FILE_STEP_NAME, MICROTRIP_CHECK_STEP_NAME, SCORE_METRIC_STEP_NAME,
 				SCORE_REPORT_STEP_NAME, MICROTRIP_PURGE_STEP_NAME);
 		assertThat(tripRepository.count()).isEqualTo(1);
 		assertThat(microtripRepository.count()).isEqualTo(1);
