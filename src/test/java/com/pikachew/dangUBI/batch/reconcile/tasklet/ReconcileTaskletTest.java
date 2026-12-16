@@ -2,11 +2,14 @@ package com.pikachew.dangUBI.batch.reconcile.tasklet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.step.StepContribution;
@@ -15,7 +18,9 @@ import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 import org.springframework.batch.test.MetaDataInstanceFactory;
 
 import com.pikachew.dangUBI.batch.reconcile.port.ObjectRef;
+import com.pikachew.dangUBI.batch.reconcile.port.RawObjectStore;
 import com.pikachew.dangUBI.batch.reconcile.port.RequeuePublisher;
+import com.pikachew.dangUBI.batch.reconcile.port.SourceObjectStore;
 import com.pikachew.dangUBI.common.exception.ErrorStatus;
 import com.pikachew.dangUBI.common.exception.GeneralException;
 
@@ -85,28 +90,23 @@ class ReconcileTaskletTest {
 
 	@Test
 	void 저장소에는_targetDate를_그대로_넘긴다() {
-		Map<String, LocalDate> requestedDates = new java.util.HashMap<>();
-		ReconcileTasklet tasklet = new ReconcileTasklet(
-				date -> {
-					requestedDates.put("s3", date);
-					return objects();
-				},
-				date -> {
-					requestedDates.put("swift", date);
-					return objects();
-				},
-				recordingPublisher(),
-				TARGET_DATE);
+		SourceObjectStore sourceObjectStore = mock(SourceObjectStore.class);
+		RawObjectStore rawObjectStore = mock(RawObjectStore.class);
+		ReconcileTasklet tasklet = new ReconcileTasklet(sourceObjectStore, rawObjectStore, recordingPublisher(), TARGET_DATE);
 
 		tasklet.execute(MetaDataInstanceFactory.createStepExecution().createStepContribution(), null);
 
-		assertThat(requestedDates).containsEntry("s3", LocalDate.parse(TARGET_DATE))
-				.containsEntry("swift", LocalDate.parse(TARGET_DATE));
+		verify(sourceObjectStore).listObjects(LocalDate.parse(TARGET_DATE));
+		verify(rawObjectStore).listObjects(LocalDate.parse(TARGET_DATE));
 	}
 
 	private ReconcileTasklet tasklet(List<ObjectRef> sourceObjects, List<ObjectRef> rawObjects,
 			RequeuePublisher publisher) {
-		return new ReconcileTasklet(date -> sourceObjects, date -> rawObjects, publisher, TARGET_DATE);
+		SourceObjectStore sourceObjectStore = mock(SourceObjectStore.class);
+		RawObjectStore rawObjectStore = mock(RawObjectStore.class);
+		given(sourceObjectStore.listObjects(any())).willReturn(sourceObjects);
+		given(rawObjectStore.listObjects(any())).willReturn(rawObjects);
+		return new ReconcileTasklet(sourceObjectStore, rawObjectStore, publisher, TARGET_DATE);
 	}
 
 	private RequeuePublisher recordingPublisher() {

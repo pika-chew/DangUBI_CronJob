@@ -3,6 +3,7 @@ package com.pikachew.dangUBI.infra.local;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -88,6 +89,48 @@ class LocalObjectDirectoryTest {
 		Path file = root.resolve(relativePath);
 		Files.createDirectories(file.getParent());
 		Files.writeString(file, content);
+	}
+
+	@Test
+	void 없는_디렉터리를_만들며_키_위치에_파일을_쓴다() throws IOException {
+		directory.write("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz", () -> stream("content"));
+
+		assertThat(Files.readString(root.resolve("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz")))
+				.isEqualTo("content");
+	}
+
+	@Test
+	void 이미_있는_파일은_덮어쓴다() throws IOException {
+		write("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz", "old");
+
+		directory.write("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz", () -> stream("new"));
+
+		assertThat(Files.readString(root.resolve("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz")))
+				.isEqualTo("new");
+	}
+
+	@Test
+	void 쓰다_실패하면_파일도_임시_파일도_남기지_않는다() {
+		InputStream broken = new InputStream() {
+			@Override
+			public int read() throws IOException {
+				throw new IOException("끊김");
+			}
+		};
+
+		assertThatThrownBy(() -> directory.write("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz", () -> broken))
+				.isInstanceOf(LocalStorageException.class);
+		assertThat(directory.list("firehose/")).isEmpty();
+	}
+
+	@Test
+	void 루트_밖을_가리키는_키로는_쓰지_않는다() {
+		assertThatThrownBy(() -> directory.write("../escape.jsonl.gz", () -> stream("x")))
+				.isInstanceOf(LocalStorageException.class);
+	}
+
+	private static InputStream stream(String content) {
+		return new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8));
 	}
 
 }

@@ -20,6 +20,9 @@ public final class ObjectStorageStaticValues {
 	public static final Duration OBJECT_STORAGE_RETRY_BASE_DELAY = Duration.ofSeconds(1);
 	public static final Duration OBJECT_STORAGE_RETRY_MAX_BACKOFF = Duration.ofSeconds(20);
 
+	/** 객체를 쓸 때의 Content-Type. 수집 파일(gz)을 해석하지 않고 바이트 그대로 옮긴다 */
+	public static final String OBJECT_STORAGE_CONTENT_TYPE = "application/octet-stream";
+
 	// S3 원본 버킷 (AWS)
 	public static final String S3_PROPERTY_PREFIX = "ubi.s3";
 	public static final String S3_SOURCE_CLIENT_BEAN = "sourceS3Client";

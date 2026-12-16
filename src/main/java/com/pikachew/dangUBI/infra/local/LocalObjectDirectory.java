@@ -1,13 +1,17 @@
 package com.pikachew.dangUBI.infra.local;
 
 import static com.pikachew.dangUBI.common.consts.LocalStorageStaticValues.LOCAL_STORAGE_KEY_DELIMITER;
+import static com.pikachew.dangUBI.common.consts.LocalStorageStaticValues.LOCAL_STORAGE_TEMP_FILE_PREFIX;
+import static com.pikachew.dangUBI.common.consts.LocalStorageStaticValues.LOCAL_STORAGE_TEMP_FILE_SUFFIX;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -47,6 +51,38 @@ public class LocalObjectDirectory {
 			return Files.newInputStream(file);
 		} catch (IOException e) {
 			throw new LocalStorageException("로컬 저장소 파일을 열지 못했습니다: " + file, e);
+		}
+	}
+
+	/**
+	 * 키에 해당하는 파일을 쓴다. 이미 있으면 덮어쓴다.
+	 * 같은 디렉터리의 임시 파일에 다 쓴 뒤 키 이름으로 옮겨서, 중간에 죽어도 반쯤 쓴 파일이 목록에 잡히지 않는다.
+	 */
+	public void write(String key, Supplier<InputStream> content) {
+		Path file = resolve(key);
+		Path temp = null;
+		try {
+			Files.createDirectories(file.getParent());
+			temp = Files.createTempFile(file.getParent(), LOCAL_STORAGE_TEMP_FILE_PREFIX, LOCAL_STORAGE_TEMP_FILE_SUFFIX);
+			try (InputStream in = content.get()) {
+				Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
+			}
+			Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+		} catch (IOException e) {
+			throw new LocalStorageException("로컬 저장소 파일을 쓰지 못했습니다: " + file, e);
+		} finally {
+			deleteQuietly(temp);
+		}
+	}
+
+	private static void deleteQuietly(Path temp) {
+		if (temp == null) {
+			return;
+		}
+		try {
+			Files.deleteIfExists(temp);
+		} catch (IOException ignored) {
+			// 임시 파일은 수집 파일 이름 규칙에 걸리지 않아 남아도 목록 비교에 영향이 없다
 		}
 	}
 

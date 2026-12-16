@@ -2,6 +2,7 @@ package com.pikachew.dangUBI.infra.local;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +51,15 @@ class LocalSwiftClientTest {
 		Path file = root.resolve(relativePath);
 		Files.createDirectories(file.getParent());
 		Files.writeString(file, content);
+	}
+
+	@Test
+	void swift_디렉터리_아래_키_위치에_파일을_쓴다() throws IOException {
+		client.upload("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz", 7,
+				() -> new ByteArrayInputStream("content".getBytes(StandardCharsets.UTF_8)));
+
+		assertThat(Files.readString(root.resolve("swift/firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz")))
+				.isEqualTo("content");
 	}
 
 }
