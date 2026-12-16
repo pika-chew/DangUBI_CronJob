@@ -19,4 +19,8 @@ public final class LocalStorageStaticValues {
 	/** 객체 키의 경로 구분자. OS와 관계없이 키는 '/'로 나눈다 */
 	public static final String LOCAL_STORAGE_KEY_DELIMITER = "/";
 
+	/** 쓰는 중인 임시 파일 이름. 다 쓴 뒤 키 이름으로 옮기므로, 수집 파일 이름 규칙(.jsonl.gz)에 걸리지 않게 둔다 */
+	public static final String LOCAL_STORAGE_TEMP_FILE_PREFIX = ".";
+	public static final String LOCAL_STORAGE_TEMP_FILE_SUFFIX = ".tmp";
+
 }

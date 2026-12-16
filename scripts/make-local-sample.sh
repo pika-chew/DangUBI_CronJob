@@ -12,8 +12,9 @@
 #   swift/ sample-a, sample-b만 복사한다. sample-c는 Swift로 옮겨지지 않은 상황이다.
 #
 # 기대 결과:
-#   reconcileJob --ubi.batch.reconcile.target-date=2026-11-08 → S3 3건, Swift 2건, 누락 1건(sample-c)
-#   ingestJob    --ubi.batch.ingest.target-date=2026-11-08 → trip 1건(vehicle-001 tid 1, COMPLETED), microtrip 3건, 건너뛴 줄 1줄
+#   reconcileJob --ubi.batch.reconcile.target-date=2026-11-08 → S3 3건, Swift 2건, 누락 1건(sample-c)을 swift/로 복사
+#   ingestJob    --ubi.batch.ingest.target-date=2026-11-08 → trip 2건(vehicle-001 tid 1, vehicle-002 tid 7, COMPLETED), microtrip 5건, 건너뛴 줄 1줄
+#                (reconcileJob 없이 돌리면 sample-c가 빠져 trip 1건, microtrip 3건)
 #
 # 같은 파일을 덮어쓰므로 여러 번 실행해도 된다.
 set -euo pipefail

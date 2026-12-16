@@ -3,6 +3,8 @@ package com.pikachew.dangUBI.infra.local;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -48,6 +50,15 @@ class LocalSourceObjectStoreTest {
 		Path file = root.resolve(relativePath);
 		Files.createDirectories(file.getParent());
 		Files.writeString(file, content);
+	}
+
+	@Test
+	void 키로_s3_디렉터리의_파일을_연다() throws IOException {
+		write("s3/firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz", "content");
+
+		try (InputStream in = store.open("firehose/processed/year=2026/month=11/day=08/hour=03/a.jsonl.gz")) {
+			assertThat(new String(in.readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("content");
+		}
 	}
 
 }

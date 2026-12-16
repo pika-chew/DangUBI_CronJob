@@ -23,9 +23,6 @@ ubi:
   s3:
     bucket: ${S3_SOURCE_BUCKET:}
     region: ${AWS_REGION:}
-  sqs:
-    queue-url: ${SQS_REQUEUE_QUEUE_URL:}
-    region: ${AWS_REGION:}
   swift:
     endpoint: ${SWIFT_ENDPOINT:}
     container: ${SWIFT_CONTAINER:}

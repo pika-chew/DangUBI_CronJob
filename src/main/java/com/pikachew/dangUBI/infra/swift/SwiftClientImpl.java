@@ -5,6 +5,7 @@ import static com.pikachew.dangUBI.common.consts.ProfileStaticValues.NOT_LOCAL_P
 
 import java.io.InputStream;
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
@@ -36,6 +37,11 @@ public class SwiftClientImpl implements SwiftClient {
 	@Override
 	public InputStream download(String objectName) {
 		return container.open(objectName);
+	}
+
+	@Override
+	public void upload(String objectName, long size, Supplier<InputStream> content) {
+		container.put(objectName, size, content);
 	}
 
 }

@@ -1,5 +1,6 @@
 package com.pikachew.dangUBI.batch.reconcile.port;
 
+import java.io.InputStream;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -8,5 +9,8 @@ public interface SourceObjectStore {
 
 	/** 해당 날짜에 들어온 원본 객체 목록. 날짜 → 키 접두어 규칙은 구현체가 정한다. */
 	List<ObjectRef> listObjects(LocalDate targetDate);
+
+	/** 객체 내용을 연다. 호출한 쪽이 닫는다 */
+	InputStream open(String key);
 
 }

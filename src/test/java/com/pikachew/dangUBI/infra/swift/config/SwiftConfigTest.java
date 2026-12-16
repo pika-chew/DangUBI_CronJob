@@ -1,5 +1,6 @@
 package com.pikachew.dangUBI.infra.swift.config;
 
+import static com.pikachew.dangUBI.common.consts.ObjectStorageStaticValues.OBJECT_STORAGE_RETRY_MAX_ATTEMPTS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -41,6 +42,15 @@ class SwiftConfigTest {
 				new SwiftProperties(null, "ubi-raw", "access", "secret", "RegionOne")))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("SWIFT_ENDPOINT");
+	}
+
+	@Test
+	void 네트워크가_잠깐_끊겨도_버티도록_재시도_횟수를_늘린다() {
+		try (S3Client client = config.swiftS3Client(
+				new SwiftProperties("https://swift.test:8080", "ubi-raw", "access", "secret", "RegionOne"))) {
+			assertThat(client.serviceClientConfiguration().overrideConfiguration().retryStrategy())
+					.hasValueSatisfying(strategy -> assertThat(strategy.maxAttempts()).isEqualTo(OBJECT_STORAGE_RETRY_MAX_ATTEMPTS));
+		}
 	}
 
 }
