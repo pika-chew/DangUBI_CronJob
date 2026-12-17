@@ -238,6 +238,10 @@ CREATE TABLE IF NOT EXISTS vehicle_link (
     CONSTRAINT fk_vehicle_link_vehicle_public_id FOREIGN KEY (vehicle_id) REFERENCES vehicle_public_id (vehicle_id)
 );
 
+-- 차량 등록 시 입력한 값이다. 입력 없이 생성된 연결은 NULL로 둔다.
+ALTER TABLE vehicle_link ADD COLUMN IF NOT EXISTS vehicle_model TEXT NULL;
+ALTER TABLE vehicle_link ADD COLUMN IF NOT EXISTS plate_number TEXT NULL;
+
 -- DangUBI_Sync 전용: 사용자 이벤트 수신 기록. 같은 event_id를 두 번 처리하지 않게 한다.
 -- event_type: USER_CREATED, VEHICLE_LINK_REQUESTED. result: PROCESSED, LINK_FAILED.
 -- failure_reason은 LINK_FAILED일 때만 채운다 (예: NO_AVAILABLE_VEHICLE).
